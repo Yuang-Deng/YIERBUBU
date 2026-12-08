@@ -1,6 +1,6 @@
 # Ubuntu 22.04 兼容说明
 
-项目已将 Linux 发布包的构建基线调整为 **Ubuntu 22.04 amd64**，同时保留 Ubuntu 24.04 作为安装兼容性检查目标。相关流程尚需在 Linux CI 和实机上运行验证。
+在 **Ubuntu 22.04 amd64** 上从源码构建 `.deb`，可以降低对较新系统库版本的要求。
 
 完整依赖安装、源码运行、打包和桌面操作说明见 [Ubuntu 22.04 / 24.04 指南](ubuntu-24.04.md)。
 
@@ -19,6 +19,6 @@ npm run tauri:build -- --bundles deb -- --locked
 sudo apt install ./src-tauri/target/release/bundle/deb/*.deb
 ```
 
-安装后执行 `yierbubu`，或从应用列表启动。CI 以同一个 22.04 构建的 `.deb` 检查两个系统的安装和动态库依赖，通过后才执行标签发布。
+安装后执行 `yierbubu`，或从应用列表启动。GitHub Release 提供 macOS 和 Windows 安装包。Linux CI 在 Ubuntu 22.04 上运行基础测试。
 
 选择 22.04 作为构建基线符合 [Tauri 对 Debian/Ubuntu 二进制兼容性的建议](https://v2.tauri.app/distribute/debian/#limitations)。所需的 WebKitGTK 4.1 开发包可在 [Ubuntu jammy-updates 软件源](https://packages.ubuntu.com/jammy-updates/libwebkit2gtk-4.1-dev)中获取。
