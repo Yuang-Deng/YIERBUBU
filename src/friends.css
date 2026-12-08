@@ -40,8 +40,14 @@ input:not([type=checkbox]) {
 .avatar { width: 36px; height: 36px; display: grid; place-items: center; background: #f8e8e5; border-radius: 50%; }
 .identity { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .identity p, small, .muted { color: #725c61; font-size: 12px; }
-.friend-options { justify-content: space-between; padding-top: 7px; }
-.friend-options label { cursor: pointer; font-size: 13px; }
+.friend-options { margin-top: 7px; text-align: right; }
+.friend-options summary { display: inline-block; padding: 2px 5px; color: #725c61; font-size: 12px; cursor: pointer; list-style: none; }
+.friend-options summary::-webkit-details-marker { display: none; }
+.friend-options summary::after { content: '  ···'; }
+.friend-option-list { justify-content: flex-end; gap: 10px; margin-top: 4px; }
+.friend-option-list label { cursor: pointer; font-size: 12px; }
+.friend-option-list .text-button { font-size: 12px; padding: 4px 6px; }
+.confirm-danger { color: #8e3035; border-color: #e8b9b5; }
 .tabs { display: flex; gap: 5px; margin: 10px 0 8px; }
 .tabs button[aria-pressed=true] { color: #762b43; background: #f6e2e9; border-color: #e8c4d0; }
 .chat { display: grid; gap: 8px; }

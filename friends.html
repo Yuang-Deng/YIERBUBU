@@ -47,15 +47,18 @@
           </div>
           <p id="visit-action-status" class="muted" role="status" hidden></p>
         </div>
-        <div class="row friend-options">
-          <label><input type="checkbox" id="quiet"> 免打扰</label>
-          <button id="unbind" type="button" class="text-button">解除绑定</button>
-        </div>
+        <details id="friend-options" class="friend-options">
+          <summary>更多</summary>
+          <div class="row friend-option-list">
+            <label><input type="checkbox" id="quiet"> 免打扰</label>
+            <button id="unbind" type="button" class="text-button">解除绑定</button>
+          </div>
+        </details>
         <section id="unbind-confirmation" class="unbind-confirmation" hidden>
           <p>解除绑定会删除双方的聊天和赠礼记录，正在进行的串门也会结束。</p>
           <div class="row">
             <button id="keep-binding" type="button">保留绑定</button>
-            <button id="delete-binding" type="button" class="primary">确认解除并删除</button>
+            <button id="delete-binding" type="button" class="confirm-danger">确认解除并删除</button>
           </div>
         </section>
       </div>

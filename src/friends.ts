@@ -18,6 +18,7 @@ const time = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric'
 const messages = element('messages');
 const giftMessages = element('gift-messages');
 const draft = input('draft');
+const options = element<HTMLDetailsElement>('friend-options');
 const actionButtons = document.querySelectorAll<HTMLButtonElement>('[data-motion]');
 let view: FriendView;
 let bindingId: string | undefined;
@@ -105,6 +106,7 @@ function render(next: FriendView) {
     draft.value = '';
     shop = false;
     confirmUnbind = false;
+    options.open = false;
     show('send-state', false);
   }
   const settled = view.settled;
@@ -189,7 +191,7 @@ function render(next: FriendView) {
   input('quiet').checked = quietPending?.enabled ?? state.own.quiet;
   input('quiet').disabled = !active;
   button('unbind').disabled = !active;
-  show('unbind', !confirmUnbind);
+  show('friend-options', !confirmUnbind);
   show('unbind-confirmation', confirmUnbind);
   button('delete-binding').disabled = !active;
   button('keep-binding').disabled = busy;
@@ -244,13 +246,14 @@ button('confirm').onclick = () => { if (bindingId) send({ kind: 'confirm', bindi
 button('cancel').onclick = () => { if (bindingId) send({ kind: 'cancel', binding: bindingId }); };
 button('unbind').onclick = () => {
   confirmUnbind = true;
+  options.open = false;
   render(view);
   button('keep-binding').focus();
 };
 button('keep-binding').onclick = () => {
   confirmUnbind = false;
   render(view);
-  button('unbind').focus();
+  options.querySelector('summary')?.focus();
 };
 button('delete-binding').onclick = () => { if (bindingId) send({ kind: 'unbind', binding: bindingId }); };
 button('retry').onclick = () => send({ kind: 'reconnect' });
