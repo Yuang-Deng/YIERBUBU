@@ -14,7 +14,7 @@ use tauri::{
 };
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use tauri::{
-    menu::{MenuBuilder, MenuItem},
+    menu::{Menu, MenuBuilder, MenuItem},
     tray::TrayIcon,
 };
 use tauri_plugin_autostart::ManagerExt;
@@ -150,6 +150,8 @@ pub struct Desktop {
     friends_focused: AtomicBool,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     tray_items: OnceLock<TrayItems>,
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    friend_menu: Mutex<FriendMenu>,
     #[cfg(target_os = "linux")]
     context_menu: OnceLock<tauri::menu::Menu<tauri::Wry>>,
 }
@@ -344,6 +346,10 @@ pub async fn open_pet_settings(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn open_friend_panel(app: AppHandle) -> Result<(), String> {
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    if *app.state::<Desktop>().friend_menu.lock().unwrap() == FriendMenu::Hidden {
+        return open_pet_settings(app).await;
+    }
     open_panel(app, "friends").await
 }
 
@@ -469,6 +475,8 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         friends_focused: AtomicBool::new(false),
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         tray_items: OnceLock::new(),
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        friend_menu: Mutex::new(FriendMenu::Hidden),
         #[cfg(target_os = "linux")]
         context_menu: OnceLock::new(),
     });
@@ -734,31 +742,59 @@ pub fn flush_settings(app: &AppHandle) {
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum FriendMenu {
+    Hidden,
+    Ready,
+    Unavailable,
+    Away,
+    Hosting,
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+impl FriendMenu {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Away => "叫回来",
+            Self::Hosting => "送 TA 回家",
+            _ => "去好友家",
+        }
+    }
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 struct TrayItems {
     visibility: MenuItem<tauri::Wry>,
     pause: MenuItem<tauri::Wry>,
     click_through: MenuItem<tauri::Wry>,
+    menu: Menu<tauri::Wry>,
+    friends: MenuItem<tauri::Wry>,
+    friend_action: MenuItem<tauri::Wry>,
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn setup_tray(app: &App, tray: &TrayIcon) -> tauri::Result<()> {
     let item = |id: &str, label: &str| MenuItem::with_id(app, id, label, true, None::<&str>);
-    let items = TrayItems {
-        visibility: item("visibility", "隐藏桌宠")?,
-        pause: item("pause-input", "暂停键鼠响应")?,
-        click_through: item("click-through", "开启鼠标穿透")?,
-    };
+    let visibility = item("visibility", "隐藏桌宠")?;
+    let pause = item("pause-input", "暂停键鼠响应")?;
+    let click_through = item("click-through", "开启鼠标穿透")?;
     let menu = MenuBuilder::new(app)
         .text("settings", "设置…")
-        .text("friends", "好友…")
-        .text("friend-visit", "去好友家")
-        .text("friend-return", "召回 / 送客")
         .separator()
-        .items(&[&items.visibility, &items.pause, &items.click_through])
+        .items(&[&visibility, &pause, &click_through])
         .text("reset-position", "重置位置")
         .separator()
         .text("quit", "退出")
         .build()?;
+    let items = TrayItems {
+        visibility,
+        pause,
+        click_through,
+        menu: menu.clone(),
+        friends: item("friends", "好友…")?,
+        friend_action: item("friend-action", "去好友家")?,
+    };
     #[cfg(target_os = "linux")]
     let _ = app.state::<Desktop>().context_menu.set(menu.clone());
     tray.set_menu(Some(menu))?;
@@ -768,13 +804,57 @@ fn setup_tray(app: &App, tray: &TrayIcon) -> tauri::Result<()> {
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[tauri::command]
+pub fn set_friend_menu(window: WebviewWindow, mode: FriendMenu) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("只能从桌宠更新好友菜单".into());
+    }
+    let desktop = window.state::<Desktop>();
+    let mut current = desktop.friend_menu.lock().unwrap();
+    if *current == mode {
+        return Ok(());
+    }
+    let apply = || -> tauri::Result<()> {
+        if let Some(items) = desktop.tray_items.get() {
+            if mode == FriendMenu::Hidden {
+                items.menu.remove(&items.friend_action)?;
+                items.menu.remove(&items.friends)?;
+            } else {
+                items.friend_action.set_text(mode.label())?;
+                items.friend_action.set_enabled(mode != FriendMenu::Unavailable)?;
+                if *current == FriendMenu::Hidden {
+                    items.menu.insert(&items.friends, 1)?;
+                    items.menu.insert(&items.friend_action, 2)?;
+                }
+            }
+        }
+        Ok(())
+    };
+    apply().map_err(|error| error.to_string())?;
+    *current = mode;
+    drop(current);
+    if let Some(menu) = window.get_webview_window("pet-menu") {
+        let _ = menu.hide();
+    }
+    if mode == FriendMenu::Hidden {
+        if let Some(panel) = window.get_webview_window("friends") {
+            panel.close().map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn handle_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
     let desktop = app.state::<Desktop>();
     let action = match event.id().as_ref() {
         "settings" => MenuAction::Settings,
         "friends" => MenuAction::Friends,
-        "friend-visit" => MenuAction::FriendVisit,
-        "friend-return" => MenuAction::FriendReturn,
+        "friend-action" => match *desktop.friend_menu.lock().unwrap() {
+            FriendMenu::Ready => MenuAction::FriendVisit,
+            FriendMenu::Away | FriendMenu::Hosting => MenuAction::FriendReturn,
+            _ => return,
+        },
         "visibility" if desktop.visible.load(Ordering::Relaxed) => MenuAction::Hide,
         "visibility" => MenuAction::Show,
         "pause-input" if desktop.paused.load(Ordering::Relaxed) => MenuAction::Resume,
@@ -931,32 +1011,36 @@ pub fn open_pet_menu(window: WebviewWindow, x: f64, y: f64) -> Result<(), String
         #[cfg(target_os = "macos")]
         let point = anchor;
 
+        let desktop = window.state::<Desktop>();
+        let bound = *desktop.friend_menu.lock().unwrap() != FriendMenu::Hidden;
+        let config = menu
+            .config()
+            .app
+            .windows
+            .iter()
+            .find(|w| w.label == "pet-menu")
+            .unwrap();
+        let menu_size = LogicalSize::new(config.width, config.height + if bound { 56.0 } else { 0.0 });
+        menu.set_size(menu_size)?;
         let mut left = point.x;
         let mut top = point.y;
         if let Some(monitor) = window
             .monitor_from_point(left, top)?
             .or(window.current_monitor()?)
         {
-            let config = window
-                .config()
-                .app
-                .windows
-                .iter()
-                .find(|w| w.label == "pet-menu")
-                .unwrap();
             let area = monitor.work_area();
             let dpi = monitor.scale_factor();
             #[cfg(windows)]
             let (start, span, size) = (
                 area.position.cast::<f64>(),
                 area.size.cast::<f64>(),
-                LogicalSize::new(config.width, config.height).to_physical::<f64>(dpi),
+                menu_size.to_physical::<f64>(dpi),
             );
             #[cfg(target_os = "macos")]
             let (start, span, size) = (
                 area.position.to_logical::<f64>(dpi),
                 area.size.to_logical::<f64>(dpi),
-                LogicalSize::new(config.width, config.height),
+                menu_size,
             );
             left = fit_menu_axis(left, size.width, start.x, span.width);
             top = fit_menu_axis(top, size.height, start.y, span.height);
@@ -1008,8 +1092,8 @@ pub fn open_pet_menu(window: WebviewWindow, x: f64, y: f64) -> Result<(), String
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[tauri::command]
-pub fn pet_menu_paused(desktop: State<'_, Desktop>) -> bool {
-    desktop.paused.load(Ordering::Relaxed)
+pub fn get_pet_menu(desktop: State<'_, Desktop>) -> (bool, FriendMenu) {
+    (desktop.paused.load(Ordering::Relaxed), *desktop.friend_menu.lock().unwrap())
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]

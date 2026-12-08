@@ -3,6 +3,7 @@ import { requestId } from './friendTypes';
 import type { FriendRequest, FriendView, HistoryPage, Message, Snapshot } from './friendTypes';
 
 const storageKey = 'yierbubu-friend-device';
+const defaultServiceUrl = 'https://8.215.11.106';
 interface Device { url: string; token: string; name: string }
 class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -61,7 +62,7 @@ function loadDevice(): Device | null {
 export class FriendClient {
   private device = loadDevice();
   private view: FriendView = {
-    url: this.device?.url ?? '', name: this.device?.name ?? '',
+    url: this.device?.url ?? defaultServiceUrl, name: this.device?.name ?? '',
     connection: 'setup', snapshot: null, busy: false, error: '',
   };
   private sync?: AbortController;
@@ -132,7 +133,8 @@ export class FriendClient {
           if (controller.signal.aborted) return;
           this.view.connection = error instanceof ApiError && error.status === 401 ? 'expired' : 'offline';
           this.view.error = messageFor(error);
-          if (this.view.snapshot) this.view.snapshot = { ...this.view.snapshot, visit: null };
+          if (this.view.connection === 'expired') this.view.snapshot = null;
+          else if (this.view.snapshot) this.view.snapshot = { ...this.view.snapshot, visit: null };
           this.publish();
           if (this.view.connection === 'expired') return;
           await new Promise((resolve) => setTimeout(resolve, 2_000));
@@ -199,7 +201,7 @@ export class FriendClient {
         this.device = null;
         localStorage.removeItem(storageKey);
         this.view.snapshot = null;
-        this.view.url = '';
+        this.view.url = defaultServiceUrl;
         this.view.name = '';
         this.view.notice = undefined;
         this.view.connection = 'setup';

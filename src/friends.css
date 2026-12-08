@@ -32,22 +32,10 @@ input:not([type=checkbox]) {
 .pill { margin-left: auto; font-size: 12px; background: #f4e6e3; border-radius: 12px; padding: 3px 8px; color: #62454a; }
 .pill[data-online=true] { color: #214f3e; background: #e3f2e8; }
 .card { background: #fff; border: 1px solid #eededb; border-radius: 15px; padding: 14px; }
-#setup { display: grid; gap: 12px; }
-#setup input { display: block; margin-top: 4px; }
-#setup button { justify-self: start; }
-#pairing > * + * { margin-top: 10px; }
 #error { border: 1px solid #eed1cb; background: #fff1ed; padding: 7px 10px; border-radius: 9px; margin-bottom: 10px; color: #8e3035; }
 .avatar { width: 36px; height: 36px; display: grid; place-items: center; background: #f8e8e5; border-radius: 50%; }
 .identity { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .identity p, small, .muted { color: #725c61; font-size: 12px; }
-.friend-options { margin-top: 7px; text-align: right; }
-.friend-options summary { display: inline-block; padding: 2px 5px; color: #725c61; font-size: 12px; cursor: pointer; list-style: none; }
-.friend-options summary::-webkit-details-marker { display: none; }
-.friend-options summary::after { content: '  ···'; }
-.friend-option-list { justify-content: flex-end; gap: 10px; margin-top: 4px; }
-.friend-option-list label { cursor: pointer; font-size: 12px; }
-.friend-option-list .text-button { font-size: 12px; padding: 4px 6px; }
-.confirm-danger { color: #8e3035; border-color: #e8b9b5; }
 .tabs { display: flex; gap: 5px; margin: 10px 0 8px; }
 .tabs button[aria-pressed=true] { color: #762b43; background: #f6e2e9; border-color: #e8c4d0; }
 .chat { display: grid; gap: 8px; }
@@ -65,14 +53,8 @@ input:not([type=checkbox]) {
 .gift .icon { font-size: 30px; }
 .gift-records { margin-top: 12px; border-top: 1px solid #eededb; padding-top: 9px; }
 .gift-records h2 { margin-bottom: 7px; }
-footer { margin-top: 7px; }
-footer small { flex: 1; overflow-wrap: anywhere; }
 @media (max-width: 420px) { main { padding: 13px; } .gift small { display: none; } }
 
 #visit-actions { padding-top: 11px; }
 .visit-actions { flex-wrap: wrap; }
 #visit-action-status { margin-top: 4px; }
-
-#notice { margin-bottom: 10px; color: #624e54; }
-.unbind-confirmation { margin-top: 8px; padding: 11px; background: #fff4f2; border-radius: 8px; }
-.unbind-confirmation .row { flex-wrap: wrap; justify-content: flex-end; margin-top: 8px; }

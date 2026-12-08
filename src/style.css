@@ -290,11 +290,12 @@ h1 {
   100% { opacity: 0; }
 }
 
-#friend-preview-open {
+.preview-actions button {
   border: 1px solid #dfbfc6; border-radius: 8px; background: #fff6f3;
   color: #713548; padding: 6px 12px; cursor: pointer; font: inherit;
 }
-.desktop-pet #friend-preview-open { display: none; }
+.preview-actions { display: flex; gap: 6px; }
+.preview-actions [hidden], .desktop-pet .preview-actions { display: none; }
 #friend-preview {
   padding: 0; border: none; border-radius: 14px; overflow: hidden;
   width: min(480px, 94vw); height: min(660px, 90vh); background: #fff9f5;

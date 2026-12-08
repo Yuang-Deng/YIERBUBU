@@ -7,7 +7,14 @@
   </head>
   <body>
     <main>
-      <h1>桌宠设置</h1>
+      <header class="settings-heading">
+        <h1>桌宠设置</h1>
+        <button id="settings-preview-close" type="button" aria-label="关闭设置" hidden>×</button>
+      </header>
+      <nav class="settings-nav" aria-label="设置分类">
+        <button type="button" id="general-tab" aria-controls="settings" aria-pressed="true">通用</button>
+        <button type="button" id="friends-tab" aria-controls="friend-settings" aria-pressed="false">好友</button>
+      </nav>
       <form id="settings">
         <fieldset id="settings-fields" disabled>
           <section aria-labelledby="appearance-title">
@@ -74,6 +81,49 @@
         </fieldset>
         <p role="status" id="settings-status" hidden></p>
       </form>
+      <section id="friend-settings" aria-labelledby="friend-settings-title" hidden>
+        <div class="friend-heading">
+          <h2 id="friend-settings-title">好友配对</h2>
+          <span id="friend-connection" role="status">加载中</span>
+        </div>
+        <p id="friend-error" class="friend-error" role="alert" hidden></p>
+        <p id="friend-notice" class="friend-notice" role="status" hidden></p>
+        <form id="friend-setup" hidden>
+          <label>你的昵称 <input id="friend-name" required maxlength="20" autocomplete="off" placeholder="怎么称呼你？"></label>
+          <label>服务地址 <input id="friend-url" type="url" required autocomplete="off" placeholder="https://"></label>
+          <label>配对码 <input id="friend-code" type="password" required maxlength="32" autocomplete="off" spellcheck="false" placeholder="两台设备输入同一个码"></label>
+          <button id="friend-claim">加入配对</button>
+        </form>
+        <div id="friend-pending" hidden>
+          <p id="friend-pair-status" role="status"></p>
+          <div class="friend-actions">
+            <button id="friend-confirm" type="button">确认配对</button>
+            <button id="friend-cancel" type="button" class="friend-secondary">取消配对</button>
+          </div>
+        </div>
+        <div id="friend-bound" hidden>
+          <div class="switch-row">
+            <span>已绑定好友</span>
+            <strong id="friend-peer" class="friend-peer"></strong>
+          </div>
+          <label class="switch-row">免打扰<input id="friend-quiet" type="checkbox"></label>
+          <div class="friend-actions" id="friend-manage">
+            <button id="friend-unbind" type="button" class="friend-secondary">解除绑定</button>
+          </div>
+          <div id="friend-unbind-confirmation" class="friend-confirmation" hidden>
+            <p>解除绑定会删除双方的聊天和赠礼记录，正在进行的串门也会结束。</p>
+            <div class="friend-actions">
+              <button id="friend-keep" type="button" class="friend-secondary">保留绑定</button>
+              <button id="friend-delete" type="button" class="friend-danger">确认解除并删除</button>
+            </div>
+          </div>
+        </div>
+        <footer class="friend-footer" id="friend-footer" hidden>
+          <small id="friend-service"></small>
+          <button id="friend-retry" type="button" class="friend-secondary" hidden>重连</button>
+          <button id="friend-forget" type="button" class="friend-secondary" hidden>断开本机</button>
+        </footer>
+      </section>
       <dialog id="game-mode-dialog" aria-labelledby="game-mode-title" aria-describedby="game-mode-description">
         <form method="dialog">
           <h2 id="game-mode-title">是否重启 YIERBUBU 进入游戏模式？</h2>

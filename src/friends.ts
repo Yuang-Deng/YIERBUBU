@@ -5,7 +5,6 @@ import { gifts, requestId, visitActions, type VisitMotion, type FriendAction, ty
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => element<HTMLButtonElement>(id);
-const input = (id: string) => element<HTMLInputElement>(id);
 const show = (id: string, visible: boolean) => { element(id).hidden = !visible; };
 const text = (id: string, value: string) => { if (element(id).textContent !== value) element(id).textContent = value; };
 const setTab = (shop: boolean) => {
@@ -17,8 +16,7 @@ const setTab = (shop: boolean) => {
 const time = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const messages = element('messages');
 const giftMessages = element('gift-messages');
-const draft = input('draft');
-const options = element<HTMLDetailsElement>('friend-options');
+const draft = element<HTMLInputElement>('draft');
 const actionButtons = document.querySelectorAll<HTMLButtonElement>('[data-motion]');
 let view: FriendView;
 let bindingId: string | undefined;
@@ -31,8 +29,6 @@ let readThrough = 0;
 let pending: { id: string; action: Extract<FriendAction, { kind: 'message' }> } | undefined;
 let retry: Extract<FriendAction, { kind: 'message' }> | undefined;
 let pageRequest: { id: string; type: 'history' | 'gifts'; replacing: boolean } | undefined;
-let confirmUnbind = false;
-let quietPending: { id: string; enabled: boolean } | undefined;
 
 function historyRow(message: Message, own: string) {
   const row = document.createElement('article');
@@ -105,12 +101,9 @@ function render(next: FriendView) {
     readThrough = 0;
     draft.value = '';
     shop = false;
-    confirmUnbind = false;
-    options.open = false;
     show('send-state', false);
   }
   const settled = view.settled;
-  if (settled && quietPending?.id === settled.id) quietPending = undefined;
   if (settled && pending?.id === settled.id) {
     if (settled.ok && pending.action.messageKind === 'text' && draft.value.trim() === pending.action.body) draft.value = '';
     retry = settled.ok ? undefined : pending.action;
@@ -133,40 +126,11 @@ function render(next: FriendView) {
   element('connection').dataset.online = String(online);
   text('error', view.error);
   show('error', !!view.error);
-  const connected = view.connection === 'online';
-  const setup = (!binding && connected) || view.connection === 'setup' || view.connection === 'expired';
-  if (setup && view.settled?.ok) {
-    input('url').value = view.url;
-    input('name').value = view.name;
-  }
-  if (!setup) input('pair-code').value = '';
-  show('setup', setup);
-  if (setup && input('url').value === '') input('url').value = view.url;
-  if (setup && input('name').value === '') input('name').value = view.name;
-  input('url').readOnly = !!view.url && view.connection !== 'setup';
-  element('setup').querySelector('button')!.disabled = busy;
-  const waiting = binding?.phase === 'waiting' || binding?.phase === 'confirm';
-  show('pairing', waiting);
   show('bound', bound);
-  show('service', view.connection !== 'setup');
-  text('service-url', view.url);
-  show('retry', view.connection === 'offline');
-  show('forget', (!binding && connected) || view.connection === 'expired');
-  button('retry').disabled = busy;
-  button('forget').disabled = busy;
-  const notice = view.notice ?? '';
-  text('notice', notice);
-  show('notice', !!notice && !binding);
-
+  show('not-bound', !bound && (online || view.connection === 'expired'));
   if (!bound || !state) {
-    text('pairing-status', binding?.phase === 'waiting' ? '等待好友用同一个配对码加入'
-      : binding?.phase === 'confirm' ? binding.confirmed
-        ? `已确认，等待「${state?.peer?.name}」确认`
-        : `「${state?.peer?.name}」已加入，请确认是你的好友`
-        : '');
-    show('confirm', binding?.phase === 'confirm' && !binding.confirmed);
-    button('confirm').disabled = !active;
-    button('cancel').disabled = !active;
+    messages.replaceChildren();
+    giftMessages.replaceChildren();
     return;
   }
 
@@ -188,13 +152,6 @@ function render(next: FriendView) {
     show('visit-action-status', !!feedback);
     for (const item of actionButtons) item.disabled = !active || !visit.canPlay || !!visit.interaction;
   }
-  input('quiet').checked = quietPending?.enabled ?? state.own.quiet;
-  input('quiet').disabled = !active;
-  button('unbind').disabled = !active;
-  show('friend-options', !confirmUnbind);
-  show('unbind-confirmation', confirmUnbind);
-  button('delete-binding').disabled = !active;
-  button('keep-binding').disabled = busy;
   text('chat-tab', state.unread ? `聊天（${state.unread}）` : '聊天');
   setTab(shop);
   if (shop) {
@@ -238,36 +195,12 @@ function submitMessage(kind: 'text' | 'gift', body: string) {
   show('send-state', true);
 }
 
-element('setup').addEventListener('submit', event => {
-  event.preventDefault();
-  send({ kind: 'claim', name: input('name').value, url: input('url').value, code: input('pair-code').value });
-});
-button('confirm').onclick = () => { if (bindingId) send({ kind: 'confirm', binding: bindingId }); };
-button('cancel').onclick = () => { if (bindingId) send({ kind: 'cancel', binding: bindingId }); };
-button('unbind').onclick = () => {
-  confirmUnbind = true;
-  options.open = false;
-  render(view);
-  button('keep-binding').focus();
-};
-button('keep-binding').onclick = () => {
-  confirmUnbind = false;
-  render(view);
-  options.querySelector('summary')?.focus();
-};
-button('delete-binding').onclick = () => { if (bindingId) send({ kind: 'unbind', binding: bindingId }); };
-button('retry').onclick = () => send({ kind: 'reconnect' });
-button('forget').onclick = () => send({ kind: 'forget' });
 button('visit').onclick = () => send({ kind: view.snapshot?.visit ? 'return' : 'visit' });
 for (const item of actionButtons) item.onclick = () => {
   const visit = view.snapshot?.visit;
   if (visit?.phase === 'visiting' && visit.canPlay && !visit.interaction) {
     send({ kind: 'play', motion: item.dataset.motion as VisitMotion, visit: visit.id });
   }
-};
-input('quiet').onchange = () => {
-  const enabled = input('quiet').checked;
-  quietPending = { id: send({ kind: 'quiet', enabled }), enabled };
 };
 button('chat-tab').onclick = () => { shop = false; render(view); markRead(); };
 button('gifts-tab').onclick = () => { shop = true; render(view); paginate('gifts', Number.MAX_SAFE_INTEGER, true); };

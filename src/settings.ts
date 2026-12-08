@@ -1,4 +1,5 @@
 import './settings.css';
+import './friendSettings';
 import { tauri, type LinuxInputStatus, type MacosInputStatus, type PetPreferences, type PetSettings, type PreferenceChange } from './desktopApi';
 
 const form = document.querySelector<HTMLFormElement>('#settings')!;
@@ -210,4 +211,25 @@ form.addEventListener('change', (event) => {
   saving = saving.then(() => savePreference(change));
 });
 
-void loadSettings();
+const generalTab = document.querySelector<HTMLButtonElement>('#general-tab')!;
+const friendsTab = document.querySelector<HTMLButtonElement>('#friends-tab')!;
+const friendSettings = document.querySelector<HTMLElement>('#friend-settings')!;
+
+function selectSettings(page: 'general' | 'friends'): void {
+  const friends = page === 'friends';
+  form.hidden = friends;
+  friendSettings.hidden = !friends;
+  generalTab.setAttribute('aria-pressed', String(!friends));
+  friendsTab.setAttribute('aria-pressed', String(friends));
+}
+
+generalTab.addEventListener('click', () => selectSettings('general'));
+friendsTab.addEventListener('click', () => selectSettings('friends'));
+if (tauri) void loadSettings();
+else if (parent !== window) {
+  selectSettings('friends');
+  generalTab.parentElement!.hidden = true;
+  const close = document.querySelector<HTMLButtonElement>('#settings-preview-close')!;
+  close.hidden = false;
+  close.onclick = () => parent.postMessage({ type: 'friend-close' }, location.origin);
+} else void loadSettings();

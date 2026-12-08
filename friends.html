@@ -14,23 +14,7 @@
       <button id="preview-close" type="button" title="关闭好友面板" aria-label="关闭好友面板" hidden>×</button>
     </header>
     <p id="error" role="alert" hidden></p>
-    <p id="notice" role="status" hidden></p>
-
-    <form id="setup" class="card" hidden>
-      <label>你的昵称 <input id="name" required maxlength="20" autocomplete="off" placeholder="怎么称呼你？"></label>
-      <label>服务地址 <input id="url" required type="url" autocomplete="off" placeholder="https://"></label>
-      <label>配对码 <input id="pair-code" type="password" maxlength="32" autocomplete="off" spellcheck="false" required placeholder="两台设备输入同一个码"></label>
-      <button class="primary">加入配对</button>
-    </form>
-
-    <section id="pairing" class="card" hidden>
-      <h2>绑定好友</h2>
-      <p id="pairing-status" aria-live="polite"></p>
-      <div class="row">
-        <button id="confirm" type="button" class="primary" hidden>确认配对</button>
-        <button id="cancel" type="button">取消配对</button>
-      </div>
-    </section>
+    <p id="not-bound" class="muted" hidden>当前没有已绑定的好友。</p>
 
     <section id="bound" hidden>
       <div class="card friend-card">
@@ -47,20 +31,6 @@
           </div>
           <p id="visit-action-status" class="muted" role="status" hidden></p>
         </div>
-        <details id="friend-options" class="friend-options">
-          <summary>更多</summary>
-          <div class="row friend-option-list">
-            <label><input type="checkbox" id="quiet"> 免打扰</label>
-            <button id="unbind" type="button" class="text-button">解除绑定</button>
-          </div>
-        </details>
-        <section id="unbind-confirmation" class="unbind-confirmation" hidden>
-          <p>解除绑定会删除双方的聊天和赠礼记录，正在进行的串门也会结束。</p>
-          <div class="row">
-            <button id="keep-binding" type="button">保留绑定</button>
-            <button id="delete-binding" type="button" class="confirm-danger">确认解除并删除</button>
-          </div>
-        </section>
       </div>
 
       <div class="tabs" aria-label="好友功能">
@@ -87,11 +57,6 @@
       </section>
       <p id="send-state" role="status" hidden></p>
     </section>
-    <footer id="service" class="row" hidden>
-      <small id="service-url"></small>
-      <button id="retry" type="button" class="text-button" hidden>重连</button>
-      <button id="forget" type="button" class="text-button" hidden>断开本机</button>
-    </footer>
   </main>
 </body>
 </html>

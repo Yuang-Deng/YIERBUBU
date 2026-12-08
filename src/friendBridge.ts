@@ -2,22 +2,33 @@ import { tauri } from './desktopApi';
 import { FriendClient } from './friendClient';
 import type { Character } from './bearScene';
 import { requestId } from './friendTypes';
-import type { FriendAction, FriendRequest, FriendView, Message, Visit } from './friendTypes';
+import type { FriendAction, FriendMenu, FriendRequest, FriendView, Message, Visit } from './friendTypes';
 
-const panelLabel = 'friends';
+function friendMenu(view: FriendView): FriendMenu {
+  const snap = view.snapshot;
+  if (snap?.binding?.phase !== 'bound') return 'hidden';
+  if (view.connection !== 'online') return 'unavailable';
+  if (snap.visit) return snap.visit.from === snap.own.id ? 'away' : 'hosting';
+  return snap.peer?.online && !snap.peer.quiet ? 'ready' : 'unavailable';
+}
 
 export function startFriends(character: () => Character,
   onScene: (away: boolean, visit: Visit | null, serverTime?: number, message?: Message) => void) {
   const dialog = document.querySelector<HTMLDialogElement>('#friend-preview')!;
+  const friendsButton = document.querySelector<HTMLButtonElement>('#friend-preview-open')!;
   let frame: HTMLIFrameElement | undefined;
   let ready = false;
   let view: FriendView;
+  let nativeMenu: FriendMenu | undefined;
+  let menuUpdate = Promise.resolve();
   const petWindow = tauri?.window.getCurrentWindow();
 
   function sendState() {
     if (!ready) return;
     if (tauri) {
-      void tauri.event.emitTo(panelLabel, 'friend-view', view).catch(console.error);
+      for (const label of ['settings', 'friends']) {
+        void tauri.event.emitTo(label, 'friend-view', view).catch(console.error);
+      }
     } else {
       frame?.contentWindow?.postMessage({ type: 'friend-view', payload: view }, location.origin);
     }
@@ -28,7 +39,19 @@ export function startFriends(character: () => Character,
     const snap = view.snapshot;
     const active = view.connection === 'online' && snap?.visit?.phase === 'visiting' ? snap.visit : null;
     const unread = snap?.unread ?? 0;
-    document.querySelector<HTMLElement>('#friend-preview-open')!.textContent = unread ? `好友（${unread}）` : '好友';
+    const mode = friendMenu(view);
+    friendsButton.textContent = unread ? `好友（${unread}）` : '好友';
+    friendsButton.hidden = mode === 'hidden';
+    if (tauri && mode !== nativeMenu) {
+      nativeMenu = mode;
+      const core = tauri.core;
+      menuUpdate = menuUpdate.then(() => core.invoke<void>('set_friend_menu', { mode })).catch(error => {
+        console.error('更新好友菜单失败', error);
+        if (nativeMenu === mode) nativeMenu = undefined;
+      });
+    } else if (!tauri && mode === 'hidden' && frame?.dataset.panel === 'friends') {
+      dialog.close();
+    }
     const own = snap?.own.id;
     onScene(active !== null && active.from === own, active, snap?.serverTime, message);
     sendState();
@@ -42,28 +65,28 @@ export function startFriends(character: () => Character,
   if (petWindow) {
     void petWindow.listen<FriendRequest>('friend-request', ({ payload }) => request(payload)).catch(console.error);
     void petWindow.listen<'visit' | 'return'>('friend-shortcut', ({ payload }) => {
-      const kind = payload;
-      const snap = view.snapshot;
-      if (view.connection !== 'online' || snap?.binding?.phase !== 'bound' ||
-          (kind === 'visit' && (!snap.peer?.online || snap.peer.quiet || snap.visit)) ||
-          (kind === 'return' && !snap.visit)) {
-        void tauri!.core.invoke('open_friend_panel').catch(console.error);
+      const mode = friendMenu(view);
+      const command = mode === 'hidden' ? 'open_pet_settings' : 'open_friend_panel';
+      if (payload === 'visit' ? mode !== 'ready' : mode !== 'away' && mode !== 'hosting') {
+        void tauri!.core.invoke(command).catch(console.error);
         return;
       }
-      void client.request({ id: requestId(), action: { kind } }).then(() => {
-        if (view.error) void tauri!.core.invoke('open_friend_panel').catch(console.error);
+      void client.request({ id: requestId(), action: { kind: payload } }).then(() => {
+        if (view.error) void tauri!.core.invoke(command).catch(console.error);
       });
     }).catch(console.error);
   } else {
-    document.querySelector('#friend-preview-open')!.addEventListener('click', () => {
-      if (!frame) {
-        frame = document.createElement('iframe');
-        frame.title = '好友';
-        frame.src = 'friends.html';
-        dialog.append(frame);
-      }
+    function openPreview(panel: 'settings' | 'friends') {
+      frame = document.createElement('iframe');
+      frame.title = panel === 'settings' ? '桌宠设置' : '好友';
+      frame.src = panel + '.html';
+      frame.dataset.panel = panel;
+      dialog.setAttribute('aria-label', frame.title);
+      dialog.replaceChildren(frame);
       dialog.showModal();
-    });
+    }
+    document.querySelector('#settings-preview-open')!.addEventListener('click', () => openPreview('settings'));
+    friendsButton.addEventListener('click', () => openPreview('friends'));
     dialog.addEventListener('close', () => {
       ready = false;
       frame?.remove();

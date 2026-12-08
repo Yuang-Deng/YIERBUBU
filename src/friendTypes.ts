@@ -58,6 +58,8 @@ export interface Snapshot extends HistoryPage {
   unread: number;
 }
 
+export type FriendMenu = 'hidden' | 'ready' | 'unavailable' | 'away' | 'hosting';
+
 export interface FriendView {
   url: string;
   name: string;
