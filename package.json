@@ -1,13 +1,16 @@
 {
   "name": "yierbubu",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "friends:server": "node server/index.mjs",
+    "friends:test": "node --test server/index.test.mjs",
+    "friends:issue": "node server/index.mjs issue"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.6",

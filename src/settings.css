@@ -133,7 +133,7 @@ h2 {
   outline-offset: 2px;
 }
 
-.switch-row input {
+.switch-row input[type="checkbox"] {
   width: 18px;
   height: 18px;
   margin: 0 1px;
@@ -175,7 +175,10 @@ h2 {
 }
 
 .switch-row button,
-.dialog-actions button {
+.dialog-actions button,
+.settings-heading button,
+:where(#friend-settings) button {
+  appearance: none;
   padding: 4px 10px;
   border: 1px solid #e3d4cd;
   border-radius: 7px;
@@ -234,3 +237,43 @@ h2 {
   margin: 12px 0 0;
   color: #9c322e;
 }
+
+[hidden] { display: none !important; }
+
+.settings-heading { display: flex; align-items: start; justify-content: space-between; }
+#friend-claim,
+#friend-confirm {
+  border-color: #70493d;
+  background: #70493d;
+  color: #fffaf7;
+}
+#settings-preview-close { background: #fffdfa; }
+#friend-settings button:disabled { opacity: .55; }
+
+#settings:not([hidden]) + #friend-settings { margin-top: 12px; }
+#friend-settings { padding-bottom: 12px; }
+.friend-heading, .friend-footer { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+#friend-connection { color: #725347; font-size: 12px; }
+#friend-setup { margin-top: 4px; }
+#friend-setup label { white-space: nowrap; }
+#friend-setup input {
+  box-sizing: border-box;
+  width: min(75%, 280px);
+  min-width: 0;
+  border: 1px solid #e3d4cd;
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  padding: 6px 8px;
+}
+#friend-setup input[readonly] { background: #f7f2ef; }
+.friend-peer { overflow-wrap: anywhere; text-align: right; }
+.friend-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.friend-confirmation { background: #fcf1ef; padding: 10px; border-radius: 8px; }
+.friend-confirmation p { margin: 0 0 8px; }
+#friend-settings button.friend-danger { color: #932f35; border-color: #dfb2b1; background: #fffaf7; }
+.friend-error, .friend-notice { margin: 8px 0; font-size: 13px; }
+.friend-error { color: #932f35; }
+.friend-footer { justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
+.friend-footer small { margin-right: auto; overflow-wrap: anywhere; color: #725347; }

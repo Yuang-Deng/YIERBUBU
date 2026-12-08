@@ -1,4 +1,5 @@
 import './settings.css';
+import './friendSettings';
 import { tauri, type LinuxInputStatus, type MacosInputStatus, type PetPreferences, type PetSettings, type PreferenceChange } from './desktopApi';
 
 const form = document.querySelector<HTMLFormElement>('#settings')!;
@@ -210,4 +211,9 @@ form.addEventListener('change', (event) => {
   saving = saving.then(() => savePreference(change));
 });
 
-void loadSettings();
+if (!tauri && parent !== window) {
+  form.hidden = true;
+  const close = document.querySelector<HTMLButtonElement>('#settings-preview-close')!;
+  close.hidden = false;
+  close.onclick = () => parent.postMessage({ type: 'friend-close' }, location.origin);
+} else void loadSettings();

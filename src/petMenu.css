@@ -22,3 +22,7 @@ button {
 }
 button:hover, button:focus-visible { background: #e9d9ef; outline: none; }
 hr { margin: 4px 6px; height: 1px; border: 0; background: #d7c7d5; }
+
+button[hidden] { display: none; }
+button:disabled { opacity: 0.54; }
+button:disabled:hover { background: transparent; }

@@ -7,7 +7,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v0.1.0-f28ba6?style=flat-square" alt="Version v0.1.0" />
+    <img src="https://img.shields.io/badge/Version-v0.4.0-f28ba6?style=flat-square" alt="Version v0.4.0" />
     <img src="https://img.shields.io/badge/Tauri-v2%20%2B%20Rust-c98660?style=flat-square&logo=tauri&logoColor=fff" alt="Tauri v2 + Rust" />
     <img src="https://img.shields.io/badge/Frontend-TypeScript%20%2B%20Canvas%202D-583a2e?style=flat-square&logo=typescript&logoColor=fff" alt="TypeScript + Canvas 2D" />
     <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%2010%2F11%20%7C%20Ubuntu%20Xorg%20%7C%20Web%20%E9%A2%84%E8%A7%88-818cf8?style=flat-square" alt="Platform macOS, Windows, Ubuntu Xorg & Web" />
@@ -246,3 +246,23 @@ sudo apt install ./src-tauri/target/release/bundle/deb/*.deb
 ## 📄 开源协议
 
 本项目基于 [MIT License](./LICENSE) 开源。
+
+## 好友联机
+
+从桌宠右键菜单或托盘打开「设置」，下滑到「好友」。两台设备分别填写昵称、同一个 HTTPS 地址和管理员发的**同一个配对码**。服务地址已预填，可直接使用或自行修改。两边都确认对方昵称后才绑定。任一方都能取消未完成的配对，取消或过期后原码作废。配对成功后，右键菜单和托盘才会出现「好友」和串门入口。正常重启后会恢复已保存的连接。
+
+好友在线且未开启免打扰时，可以去串门。到访时自动击掌，串门期间双方都可以手动发起「击掌」「抱抱」和「一起喝奶茶」。好友离线时，文字和礼物在对方下次连接后补收。
+
+任一方可以在「设置 → 好友」解除绑定，即使好友离线也能操作。确认解除会结束串门并删除双方该好友关系下的聊天和赠礼记录。想再次配对，就使用新码。
+
+### 本机试玩
+
+需要 Node.js 24 或更新版本。运行 `npm ci` 后，分别启动 `npm run friends:server` 和 `npm run dev`。用两个独立浏览器配置打开 `http://127.0.0.1:1420`，两端连接 `http://127.0.0.1:4319`。管理员可以按需在另一个终端运行 `npm run friends:issue` 生成配对码。发行版使用受信任证书的 HTTPS 地址。
+
+### 自建联网服务
+
+使用 Node.js 24 或更新版本运行 `node server/index.mjs`。设置 `YIERBUBU_DB` 为持久化数据库路径。后端只监听本机（默认 4319），通过支持 HTTPS 的反向代理提供服务。代理需要允许至少 5 秒的同步请求。只有后端确定由本机反向代理访问、且代理会覆盖客户端传来的 `X-Forwarded-For` 时，才设置 `YIERBUBU_TRUST_PROXY=1`。用 `/health` 检查服务。
+
+在服务器上用同一个数据库路径运行 `node server/index.mjs issue` 生成一组配对码。码只用于一组两台设备，24 小时有效。有效待配对组和已绑定组共限 10 组。生成码时会返回有效期和剩余名额，启动服务不会生成配对码。只向预期的两位使用者分享同一个码。
+
+SQLite 持久保存好友关系、聊天和礼物。配对码及设备凭证以哈希保存。在线和串门状态在内存中，桌宠设置和登录凭证留在客户端。

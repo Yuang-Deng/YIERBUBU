@@ -95,7 +95,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          binary="src-tauri/target/universal-apple-darwin/release/bundle/macos/YIERBUBU.app/Contents/MacOS/yierbubu"
+          binary="src-tauri/target/universal-apple-darwin/release/bundle/macos/YIERBUBU Friends.app/Contents/MacOS/yierbubu"
           archs="$(lipo -archs "${binary}")"
           echo "${binary}: ${archs}"
           for arch in x86_64 arm64; do
