@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>一二和布布 · 好友</title>
+  <script type="module" src="/src/friends.ts"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <h1>我的好友</h1>
+      <span id="connection" class="pill">加载中</span>
+      <button id="preview-close" type="button" title="关闭好友面板" aria-label="关闭好友面板" hidden>×</button>
+    </header>
+    <p id="error" role="alert" hidden></p>
+
+    <form id="setup" class="card" hidden>
+      <label>你的昵称 <input id="name" required maxlength="20" autocomplete="off" placeholder="怎么称呼你？"></label>
+      <label>服务地址 <input id="url" required type="url" autocomplete="off"></label>
+      <label>服务接入码 <input id="access-key" type="password" maxlength="128" autocomplete="off" placeholder="本地测试可留空"></label>
+      <button class="primary">连接服务</button>
+    </form>
+
+    <section id="pairing" class="card" hidden>
+      <h2>绑定好友</h2>
+      <p id="pairing-status">创建邀请码，或输入好友发来的邀请码。</p>
+      <button id="invite" type="button" class="primary">创建邀请码</button>
+      <div id="code-wrap" class="row" hidden><output id="code"></output><button id="copy" type="button">复制</button></div>
+      <form id="join" class="row">
+        <input id="invite-code" aria-label="好友邀请码" placeholder="输入好友的邀请码" autocomplete="off" maxlength="16" required>
+        <button>申请绑定</button>
+      </form>
+      <div class="row">
+        <button id="confirm" type="button" class="primary" hidden>确认绑定</button>
+        <button id="cancel" type="button" hidden>取消邀请</button>
+      </div>
+    </section>
+
+    <section id="bound" hidden>
+      <div class="card friend-card">
+        <div class="row friend-row">
+          <span class="avatar" aria-hidden="true">🐾</span>
+          <div class="identity"><h2 id="peer"></h2><p id="presence"></p></div>
+          <button id="visit" class="primary" type="button">去串门</button>
+        </div>
+        <div class="row friend-options">
+          <label><input type="checkbox" id="quiet"> 免打扰</label>
+          <button id="unbind" type="button" class="text-button">解除绑定</button>
+        </div>
+      </div>
+
+      <div class="tabs" aria-label="好友功能">
+        <button id="chat-tab" type="button" aria-pressed="true">聊天</button>
+        <button id="gifts-tab" type="button" aria-pressed="false">礼物商店</button>
+      </div>
+
+      <section id="chat" class="card chat">
+        <button id="older" type="button" class="text-button" hidden>更早的消息</button>
+        <div id="messages" class="messages" aria-label="消息记录"></div>
+        <form id="compose" class="row">
+          <input id="draft" type="text" aria-label="消息" placeholder="写一条消息" maxlength="500" required autocomplete="off">
+          <button class="primary">发送</button>
+        </form>
+      </section>
+
+      <section id="shop" class="card" hidden>
+        <div id="catalog" class="catalog"></div>
+        <section aria-labelledby="gift-heading" class="gift-records">
+          <h2 id="gift-heading">赠送与收礼记录</h2>
+          <div id="gift-messages" class="messages"></div>
+          <button id="older-gifts" type="button" class="text-button" hidden>更早的礼物</button>
+        </section>
+      </section>
+      <p id="send-state" role="status" hidden></p>
+    </section>
+    <footer id="service" class="row" hidden>
+      <small id="service-url"></small>
+      <button id="retry" type="button" class="text-button" hidden>重连</button>
+      <button id="forget" type="button" class="text-button" hidden>断开本机</button>
+    </footer>
+  </main>
+</body>
+</html>

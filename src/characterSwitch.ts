@@ -82,6 +82,27 @@ function hopAt(elapsed: number, x0: number, x1: number): { x: number; index: num
   return { x: mix(x0, x1, mix(travel[index], travel[index + 1], tick - index)), index };
 }
 
+export function drawGuest(ctx: CanvasRenderingContext2D, character: Character, elapsed: number,
+  leaving: boolean, reducedMotion: boolean): void {
+  if (!switchSpritesReady()) return;
+  if (reducedMotion && leaving) return;
+  const duration = 720;
+  const progress = clamp(elapsed / duration);
+  const motion = reducedMotion ? 1 : leaving ? 1 - progress : progress;
+  const hop = hopAt(motion * duration, -72, 84);
+  const index = motion < 1 ? hop.index : 0;
+  shadow(ctx, hop.x, 418, 34, 0.14 * smoothStep(motion * 3));
+  standing(ctx, character, index, hop.x, 415, 0.72, smoothStep(motion * 3));
+  if (!leaving && elapsed >= 340 && elapsed < 1_720) {
+    ctx.save();
+    ctx.globalAlpha *= smoothStep((elapsed - 340) / 150) * (1 - smoothStep((elapsed - 1_350) / 370));
+    ctx.font = '29px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText('💗', hop.x + 40, 275);
+    ctx.restore();
+  }
+}
+
 function drawJumpOff(ctx: CanvasRenderingContext2D, time: number, character: Character, landingX: number, alpha: number): void {
   const progress = clamp((time - jumpOffStart) / (jumpOffEnd - jumpOffStart));
   const x = mix(503, landingX, 1 - (1 - progress) ** 2);

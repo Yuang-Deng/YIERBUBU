@@ -36,6 +36,7 @@ fn main() {
             desktop::get_pet_settings,
             desktop::set_pet_preference,
             desktop::open_pet_settings,
+            desktop::open_friend_panel,
             desktop::open_pet_menu,
             #[cfg(target_os = "linux")]
             linux_presentation::present_pet_frame,
@@ -71,13 +72,13 @@ fn main() {
                 }
             }
             #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-            if window.label() == "settings" {
+            if matches!(window.label(), "settings" | "friends") {
                 match event {
                     tauri::WindowEvent::Focused(focused) => {
-                        desktop::set_settings_focus(window.app_handle(), *focused);
+                        desktop::set_panel_focus(window.app_handle(), window.label(), *focused);
                     }
                     tauri::WindowEvent::Destroyed => {
-                        desktop::set_settings_focus(window.app_handle(), false);
+                        desktop::set_panel_focus(window.app_handle(), window.label(), false);
                     }
                     _ => {}
                 }

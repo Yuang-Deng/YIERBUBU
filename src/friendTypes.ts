@@ -1,0 +1,65 @@
+import type { Character } from './bearScene';
+
+export const gifts = {
+  heart: { icon: '💗', name: '爱心' },
+  flowers: { icon: '💐', name: '鲜花' },
+  tea: { icon: '🧋', name: '奶茶' },
+} as const;
+export type Gift = keyof typeof gifts;
+
+export interface Visit {
+  id: string;
+  from: string;
+  to: string;
+  character: Character;
+  phase: 'pending' | 'visiting';
+}
+
+export interface HistoryPage {
+  messages: Message[];
+  more: boolean;
+}
+export interface Message {
+  id: number;
+  sender: string;
+  kind: 'text' | 'gift';
+  body: string;
+  time: number;
+}
+
+export interface Snapshot extends HistoryPage {
+  epoch: string;
+  revision: number;
+  own: { id: string; name: string; quiet: boolean };
+  binding: { id: string; owner: boolean; phase: 'invite' | 'confirm' | 'bound'; code?: string } | null;
+  peer: { name: string; quiet: boolean; online: boolean } | null;
+  visit: Visit | null;
+  unread: number;
+}
+
+export interface FriendView {
+  url: string;
+  name: string;
+  connection: 'setup' | 'connecting' | 'online' | 'offline' | 'expired';
+  snapshot: Snapshot | null;
+  busy: boolean;
+  error: string;
+  settled?: { id: string; ok: boolean; page?: HistoryPage };
+}
+
+export type FriendAction =
+  | { kind: 'state' | 'reconnect' | 'forget' | 'invite' | 'visit' | 'return' }
+  | { kind: 'connect'; url: string; name: string; accessKey: string }
+  | { kind: 'join'; code: string }
+  | { kind: 'confirm' | 'unbind'; binding: string }
+  | { kind: 'quiet'; enabled: boolean }
+  | { kind: 'read'; through: number }
+  | { kind: 'history' | 'gifts'; before: number }
+  | { kind: 'message'; request: string; messageKind: 'text' | 'gift'; body: string };
+
+export interface FriendRequest { id: string; action: FriendAction }
+
+export function requestId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+}

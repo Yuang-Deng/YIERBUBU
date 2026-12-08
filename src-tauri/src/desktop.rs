@@ -137,7 +137,7 @@ impl SettingsFile {
 pub struct Desktop {
     file: Mutex<SettingsFile>,
     base_size: LogicalSize<f64>,
-    settings_window: Mutex<()>,
+    panel_windows: Mutex<()>,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     visible: AtomicBool,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -146,6 +146,8 @@ pub struct Desktop {
     click_through: AtomicBool,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     settings_focused: AtomicBool,
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    friends_focused: AtomicBool,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     tray_items: OnceLock<TrayItems>,
     #[cfg(target_os = "linux")]
@@ -166,6 +168,7 @@ impl Desktop {
         self.visible.load(Ordering::Relaxed)
             && !self.paused.load(Ordering::Relaxed)
             && !self.settings_focused.load(Ordering::Relaxed)
+            && !self.friends_focused.load(Ordering::Relaxed)
     }
 
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
@@ -336,16 +339,25 @@ pub fn set_pet_preference(
 
 #[tauri::command]
 pub async fn open_pet_settings(app: AppHandle) -> Result<(), String> {
-    async_runtime::spawn_blocking(move || show_settings(&app))
+    open_panel(app, "settings").await
+}
+
+#[tauri::command]
+pub async fn open_friend_panel(app: AppHandle) -> Result<(), String> {
+    open_panel(app, "friends").await
+}
+
+async fn open_panel(app: AppHandle, label: &'static str) -> Result<(), String> {
+    async_runtime::spawn_blocking(move || show_panel(&app, label))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())
 }
 
-fn show_settings(app: &AppHandle) -> tauri::Result<()> {
+fn show_panel(app: &AppHandle, label: &str) -> tauri::Result<()> {
     let desktop = app.state::<Desktop>();
-    let _opening = desktop.settings_window.lock().unwrap();
-    if let Some(window) = app.get_webview_window("settings") {
+    let _opening = desktop.panel_windows.lock().unwrap();
+    if let Some(window) = app.get_webview_window(label) {
         window.unminimize()?;
         window.show()?;
         return window.set_focus();
@@ -356,11 +368,15 @@ fn show_settings(app: &AppHandle) -> tauri::Result<()> {
         .app
         .windows
         .iter()
-        .find(|window| window.label == "settings")
-        .expect("desktop settings window is configured");
+        .find(|window| window.label == label)
+        .expect("desktop panel is configured");
     let builder = WebviewWindowBuilder::from_config(app, config)?;
     #[cfg(target_os = "macos")]
-    let builder = builder.inner_size(config.width, MACOS_SETTINGS_HEIGHT);
+    let builder = if label == "settings" {
+        builder.inner_size(config.width, MACOS_SETTINGS_HEIGHT)
+    } else {
+        builder
+    };
     #[cfg(windows)]
     let builder = {
         let tray = app
@@ -409,9 +425,14 @@ pub fn with_launch_policy(mut app: App) -> App {
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-pub fn set_settings_focus(app: &AppHandle, focused: bool) {
+pub fn set_panel_focus(app: &AppHandle, label: &str, focused: bool) {
     let desktop = app.state::<Desktop>();
-    if desktop.settings_focused.swap(focused, Ordering::Relaxed) != focused {
+    let state = if label == "settings" {
+        &desktop.settings_focused
+    } else {
+        &desktop.friends_focused
+    };
+    if state.swap(focused, Ordering::Relaxed) != focused {
         let _ = app.emit_to("main", "pet-input-enabled", desktop.input_enabled());
     }
 }
@@ -435,7 +456,7 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Desktop {
         file: Mutex::new(file),
         base_size: LogicalSize::new(config.width, config.height),
-        settings_window: Mutex::new(()),
+        panel_windows: Mutex::new(()),
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         visible: AtomicBool::new(true),
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -444,6 +465,8 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         click_through: AtomicBool::new(false),
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         settings_focused: AtomicBool::new(false),
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        friends_focused: AtomicBool::new(false),
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         tray_items: OnceLock::new(),
         #[cfg(target_os = "linux")]
@@ -727,6 +750,9 @@ fn setup_tray(app: &App, tray: &TrayIcon) -> tauri::Result<()> {
     };
     let menu = MenuBuilder::new(app)
         .text("settings", "设置…")
+        .text("friends", "好友…")
+        .text("friend-visit", "去好友家")
+        .text("friend-return", "召回 / 送客")
         .separator()
         .items(&[&items.visibility, &items.pause, &items.click_through])
         .text("reset-position", "重置位置")
@@ -746,6 +772,9 @@ fn handle_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
     let desktop = app.state::<Desktop>();
     let action = match event.id().as_ref() {
         "settings" => MenuAction::Settings,
+        "friends" => MenuAction::Friends,
+        "friend-visit" => MenuAction::FriendVisit,
+        "friend-return" => MenuAction::FriendReturn,
         "visibility" if desktop.visible.load(Ordering::Relaxed) => MenuAction::Hide,
         "visibility" => MenuAction::Show,
         "pause-input" if desktop.paused.load(Ordering::Relaxed) => MenuAction::Resume,
@@ -788,6 +817,9 @@ fn set_visible(window: &WebviewWindow, desktop: &Desktop, visible: bool) -> taur
 #[serde(rename_all = "camelCase")]
 pub enum MenuAction {
     Settings,
+    Friends,
+    FriendVisit,
+    FriendReturn,
     Hide,
     Show,
     Pause,
@@ -827,6 +859,16 @@ pub fn run_menu_action(app: &AppHandle, action: MenuAction) -> Result<(), String
                     }
                 });
             }
+            MenuAction::Friends => {
+                let app = app.clone();
+                async_runtime::spawn(async move {
+                    if let Err(error) = open_friend_panel(app).await {
+                        eprintln!("打开好友面板失败: {error}");
+                    }
+                });
+            }
+            MenuAction::FriendVisit => window.emit("friend-shortcut", "visit")?,
+            MenuAction::FriendReturn => window.emit("friend-shortcut", "return")?,
             MenuAction::Hide | MenuAction::Show => {
                 set_visible(&window, &desktop, matches!(action, MenuAction::Show))?;
             }
