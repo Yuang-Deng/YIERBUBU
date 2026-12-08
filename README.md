@@ -25,7 +25,7 @@
 
 <br />
 
-Ubuntu 22.04 / 24.04 移植已加入 Linux 输入监听、托盘菜单和 `.deb` 打包配置，仍待 Ubuntu 实机验收。发布包以 **Ubuntu 22.04 amd64** 为构建基线，CI 会检查同一安装包在 22.04 / 24.04 上的安装和动态库依赖。完整键鼠同步以 **Ubuntu on Xorg（X11）** 会话为目标；Wayland 下仅响应桌宠窗口内的键鼠，窗口置顶和位置恢复可能受限。安装、构建和验收步骤见 [Ubuntu 22.04 指南](docs/ubuntu-22.04.md)和[完整 Ubuntu 指南](docs/ubuntu-24.04.md)。
+GitHub Release 提供 macOS 和 Windows 安装包。Ubuntu 22.04 / 24.04 用户可自行构建 `.deb`，目前仍待 Ubuntu 实机验收。完整键鼠同步以 **Ubuntu on Xorg（X11）** 会话为目标；Wayland 下仅响应桌宠窗口内的键鼠，窗口置顶和位置恢复可能受限。安装、构建和验收步骤见 [Ubuntu 22.04 指南](docs/ubuntu-22.04.md)和[完整 Ubuntu 指南](docs/ubuntu-24.04.md)。
 
 <a id="demos"></a>
 
@@ -239,7 +239,7 @@ npm run tauri:build -- --bundles deb -- --locked
 sudo apt install ./src-tauri/target/release/bundle/deb/*.deb
 ```
 
-安装后从应用列表启动 **YIERBUBU**，或执行 `yierbubu`。Linux 配置默认保存在 `~/.config/local.yierbubu.app/desktop.json`（可由 `XDG_CONFIG_HOME` 改变）。Ubuntu 构建工作流会在 22.04 上运行输入解码测试、Xvfb 原始按键事件测试并生成 `.deb`，随后分别在 22.04 / 24.04 上安装该包并检查动态库。两个版本的检查通过后，标签构建才会发布安装包；该流程需推送到 GitHub 后运行。
+安装后从应用列表启动 **YIERBUBU**，或执行 `yierbubu`。Linux 配置默认保存在 `~/.config/local.yierbubu.app/desktop.json`（可由 `XDG_CONFIG_HOME` 改变）。Linux CI 在 Ubuntu 22.04 上验证前端构建、输入解码和 Xvfb 下的原始按键事件。
 
 ---
 

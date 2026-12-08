@@ -1,8 +1,8 @@
 # Ubuntu 22.04 / 24.04 构建与安装
 
-本移植以 Ubuntu 22.04 / 24.04 amd64 + GNOME 的 **Ubuntu on Xorg（X11）** 会话为目标，使用 Tauri 2 / WebKitGTK 4.1。发布包在 **Ubuntu 22.04** 上构建，以降低系统库版本要求，并配置了在两个版本上的安装和动态库检查。Linux 后端、打包配置和构建测试已加入，尚需 Linux CI 和 Ubuntu 实机验收。本文保留原文件名，供既有链接继续使用；22.04 的注意事项也见 [Ubuntu 22.04 说明](ubuntu-22.04.md)。
+本移植以 Ubuntu 22.04 / 24.04 amd64 + GNOME 的 **Ubuntu on Xorg（X11）** 会话为目标，使用 Tauri 2 / WebKitGTK 4.1。在 **Ubuntu 22.04** 上从源码构建 `.deb` 可以降低对较新系统库版本的要求。Linux CI 在 Ubuntu 22.04 上运行基础测试，桌面交互仍待实机验收。22.04 的注意事项见 [Ubuntu 22.04 说明](ubuntu-22.04.md)。
 
-Windows 安装程序不能在 Ubuntu 上运行；请在 Ubuntu 中重新构建，或使用 Ubuntu 构建工作流产生的 `.deb`。
+GitHub Release 提供 macOS 和 Windows 安装包。Ubuntu 用户可按本文从源码构建。
 
 ## 桌面会话
 
@@ -103,7 +103,7 @@ yierbubu
 
 运行程序无需 `sudo`。偏好设置保存在 `${XDG_CONFIG_HOME:-$HOME/.config}/local.yierbubu.app/desktop.json`。开机自启动使用桌面会话的 XDG autostart 机制。
 
-CI 构建产物以 Ubuntu 22.04 为最低系统基线，不面向 20.04 等更旧版本。根据 [Tauri 的 Debian 打包说明](https://v2.tauri.app/distribute/debian/#limitations)，在最低目标系统上构建可避免引入较新系统的 glibc 要求；跨版本运行仍需安装依赖并验证，不能仅通过修改包名或声明依赖来获得兼容性。
+自行构建兼容包时，以 Ubuntu 22.04 为最低目标版本。根据 [Tauri 的 Debian 打包说明](https://v2.tauri.app/distribute/debian/#limitations)，在最低目标系统上构建可避免引入较新系统的 glibc 要求；跨版本运行仍需安装依赖并验证，不能仅通过修改包名或声明依赖来获得兼容性。
 
 ## 托盘和恢复操作
 
@@ -139,7 +139,7 @@ xvfb-run -a cargo test --locked --manifest-path src-tauri/Cargo.toml \
 2. 将同一个包分别安装到 Ubuntu 22.04 / 24.04，校验 SHA256 和可执行文件的动态库依赖。
 3. 两个版本的检查都通过后，`v*` 标签构建才将安装包和校验文件附加到 GitHub Release。
 
-Actions 构建产物名为 `yierbubu-ubuntu-22.04-amd64-deb`，其中 22.04 表示构建基线。安装和动态库检查不等于桌面交互验收；仍需在两个版本上验证以下行为。工作流写入仓库后需实际触发运行，不能视为已经构建通过。
+在 Ubuntu 22.04 和 24.04 上分别安装自行构建的包，再验证以下桌面行为。
 
 首次在 Ubuntu 实机运行时，请确认：
 
