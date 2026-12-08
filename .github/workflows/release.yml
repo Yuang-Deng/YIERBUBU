@@ -10,10 +10,6 @@ on:
         description: 'Optional tag label for artifact naming (e.g. v0.1.0)'
         type: string
         default: ''
-      publish_release:
-        description: 'Publish a GitHub Release (turn off for installer artifacts only)'
-        type: boolean
-        default: true
 
 permissions:
   contents: write
@@ -142,7 +138,6 @@ jobs:
           path: release-assets/*
 
   publish:
-    if: github.event_name == 'push' || inputs.publish_release
     name: Publish GitHub Release
     needs:
       - build-windows
