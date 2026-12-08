@@ -131,37 +131,40 @@ function render(next: FriendView) {
   element('connection').dataset.online = String(online);
   text('error', view.error);
   show('error', !!view.error);
-  const setup = view.connection === 'setup';
+  const connected = view.connection === 'online';
+  const setup = (!binding && connected) || view.connection === 'setup' || view.connection === 'expired';
   if (setup && view.settled?.ok) {
     input('url').value = view.url;
     input('name').value = view.name;
   }
-  if (!setup) input('access-key').value = '';
+  if (!setup) input('pair-code').value = '';
   show('setup', setup);
   if (setup && input('url').value === '') input('url').value = view.url;
   if (setup && input('name').value === '') input('name').value = view.name;
-  element<HTMLButtonElement>('setup').querySelector('button')!.disabled = busy;
-  show('pairing', online && !bound);
+  input('url').readOnly = !!view.url && view.connection !== 'setup';
+  element('setup').querySelector('button')!.disabled = busy;
+  const waiting = binding?.phase === 'waiting' || binding?.phase === 'confirm';
+  show('pairing', waiting);
   show('bound', bound);
-  show('service', !setup);
+  show('service', view.connection !== 'setup');
   text('service-url', view.url);
   show('retry', view.connection === 'offline');
-  show('forget', view.connection !== 'connecting' && !binding || view.connection === 'expired');
+  show('forget', (!binding && connected) || view.connection === 'expired');
   button('retry').disabled = busy;
   button('forget').disabled = busy;
+  const notice = view.notice ?? '';
+  text('notice', notice);
+  show('notice', !!notice && !binding);
 
   if (!bound || !state) {
-    text('pairing-status', binding?.phase === 'invite' ? '把邀请码发给好友，邀请码 10 分钟内有效。'
-      : binding?.phase === 'confirm' ? binding.owner ? `「${state?.peer?.name}」申请绑定，请确认。` : '申请已发送，等待好友确认。'
-      : '创建邀请码，或输入好友发来的邀请码。');
-    show('invite', !binding);
-    show('join', !binding);
-    show('code-wrap', binding?.phase === 'invite' && !!binding.code);
-    text('code', binding?.code ?? '');
-    show('confirm', binding?.phase === 'confirm' && binding.owner);
-    show('cancel', !!binding);
-    for (const id of ['invite', 'confirm', 'cancel']) button(id).disabled = !active;
-    element('join').querySelector('button')!.disabled = !active;
+    text('pairing-status', binding?.phase === 'waiting' ? '等待好友用同一个配对码加入'
+      : binding?.phase === 'confirm' ? binding.confirmed
+        ? `已确认，等待「${state?.peer?.name}」确认`
+        : `「${state?.peer?.name}」已加入，请确认是你的好友`
+        : '');
+    show('confirm', binding?.phase === 'confirm' && !binding.confirmed);
+    button('confirm').disabled = !active;
+    button('cancel').disabled = !active;
     return;
   }
 
@@ -186,7 +189,10 @@ function render(next: FriendView) {
   input('quiet').checked = quietPending?.enabled ?? state.own.quiet;
   input('quiet').disabled = !active;
   button('unbind').disabled = !active;
-  text('unbind', confirmUnbind ? '确认解除并删除记录' : '解除绑定');
+  show('unbind', !confirmUnbind);
+  show('unbind-confirmation', confirmUnbind);
+  button('delete-binding').disabled = !active;
+  button('keep-binding').disabled = busy;
   text('chat-tab', state.unread ? `聊天（${state.unread}）` : '聊天');
   setTab(shop);
   if (shop) {
@@ -232,38 +238,21 @@ function submitMessage(kind: 'text' | 'gift', body: string) {
 
 element('setup').addEventListener('submit', event => {
   event.preventDefault();
-  send({ kind: 'connect', name: input('name').value, url: input('url').value, accessKey: input('access-key').value });
-});
-button('invite').onclick = () => send({ kind: 'invite' });
-button('copy').onclick = async () => {
-  const code = element('code').textContent!;
-  try {
-    await navigator.clipboard.writeText(code);
-    text('copy', '已复制');
-    setTimeout(() => text('copy', '复制'), 1_600);
-  } catch {
-    const selection = getSelection();
-    const range = document.createRange();
-    range.selectNodeContents(element('code'));
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-  }
-};
-element('join').addEventListener('submit', event => {
-  event.preventDefault();
-  send({ kind: 'join', code: input('invite-code').value });
+  send({ kind: 'claim', name: input('name').value, url: input('url').value, code: input('pair-code').value });
 });
 button('confirm').onclick = () => { if (bindingId) send({ kind: 'confirm', binding: bindingId }); };
-button('cancel').onclick = () => { if (bindingId) send({ kind: 'unbind', binding: bindingId }); };
+button('cancel').onclick = () => { if (bindingId) send({ kind: 'cancel', binding: bindingId }); };
 button('unbind').onclick = () => {
-  if (confirmUnbind && bindingId) {
-    send({ kind: 'unbind', binding: bindingId });
-    confirmUnbind = false;
-  } else {
-    confirmUnbind = true;
-    text('unbind', '确认解除并删除记录');
-  }
+  confirmUnbind = true;
+  render(view);
+  button('keep-binding').focus();
 };
+button('keep-binding').onclick = () => {
+  confirmUnbind = false;
+  render(view);
+  button('unbind').focus();
+};
+button('delete-binding').onclick = () => { if (bindingId) send({ kind: 'unbind', binding: bindingId }); };
 button('retry').onclick = () => send({ kind: 'reconnect' });
 button('forget').onclick = () => send({ kind: 'forget' });
 button('visit').onclick = () => send({ kind: view.snapshot?.visit ? 'return' : 'visit' });

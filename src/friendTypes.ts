@@ -49,7 +49,10 @@ export interface Snapshot extends HistoryPage {
   revision: number;
   serverTime?: number;
   own: { id: string; name: string; quiet: boolean };
-  binding: { id: string; owner: boolean; phase: 'invite' | 'confirm' | 'bound'; code?: string } | null;
+  binding: (
+    | { id: string; phase: 'waiting' | 'confirm'; confirmed: boolean }
+    | { id: string; phase: 'bound' }
+  ) | null;
   peer: { name: string; quiet: boolean; online: boolean } | null;
   visit: Visit | null;
   unread: number;
@@ -62,14 +65,14 @@ export interface FriendView {
   snapshot: Snapshot | null;
   busy: boolean;
   error: string;
+  notice?: string;
   settled?: { id: string; ok: boolean; page?: HistoryPage };
 }
 
 export type FriendAction =
-  | { kind: 'state' | 'reconnect' | 'forget' | 'invite' | 'visit' | 'return' }
-  | { kind: 'connect'; url: string; name: string; accessKey: string }
-  | { kind: 'join'; code: string }
-  | { kind: 'confirm' | 'unbind'; binding: string }
+  | { kind: 'state' | 'reconnect' | 'forget' | 'visit' | 'return' }
+  | { kind: 'claim'; url: string; name: string; code: string }
+  | { kind: 'confirm' | 'cancel' | 'unbind'; binding: string }
   | { kind: 'quiet'; enabled: boolean }
   | { kind: 'play'; motion: VisitMotion; visit: string }
   | { kind: 'read'; through: number }

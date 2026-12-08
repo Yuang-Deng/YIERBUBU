@@ -36,8 +36,6 @@ input:not([type=checkbox]) {
 #setup input { display: block; margin-top: 4px; }
 #setup button { justify-self: start; }
 #pairing > * + * { margin-top: 10px; }
-#code { font: 600 15px/1.5 ui-monospace, monospace; user-select: all; overflow-wrap: anywhere; }
-#join button { white-space: nowrap; }
 #error { border: 1px solid #eed1cb; background: #fff1ed; padding: 7px 10px; border-radius: 9px; margin-bottom: 10px; color: #8e3035; }
 .avatar { width: 36px; height: 36px; display: grid; place-items: center; background: #f8e8e5; border-radius: 50%; }
 .identity { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -68,3 +66,7 @@ footer small { flex: 1; overflow-wrap: anywhere; }
 #visit-actions { padding-top: 11px; }
 .visit-actions { flex-wrap: wrap; }
 #visit-action-status { margin-top: 4px; }
+
+#notice { margin-bottom: 10px; color: #624e54; }
+.unbind-confirmation { margin-top: 8px; padding: 11px; background: #fff4f2; border-radius: 8px; }
+.unbind-confirmation .row { flex-wrap: wrap; justify-content: flex-end; margin-top: 8px; }

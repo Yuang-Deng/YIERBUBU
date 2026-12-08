@@ -1,6 +1,6 @@
 {
   "name": "yierbubu",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,8 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "friends:server": "node server/index.mjs",
-    "friends:test": "node --test server/index.test.mjs"
+    "friends:test": "node --test server/index.test.mjs",
+    "friends:issue": "node server/index.mjs issue"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.6",

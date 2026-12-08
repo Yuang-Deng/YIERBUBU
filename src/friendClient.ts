@@ -86,6 +86,10 @@ export class FriendClient {
     const incoming = this.view.connection === 'online' && old?.epoch === next.epoch && old.binding?.phase === 'bound' && old.binding.id === next.binding?.id
       && !next.own.quiet
       ? [...next.messages].reverse().find((message) => message.id > last && message.sender !== next.own.id) : undefined;
+    if (old?.binding && !next.binding) {
+      this.view.notice = old.binding.phase === 'bound' ? '好友绑定已解除' : '配对已取消或过期，请使用新码';
+    }
+    if (next.binding) this.view.notice = undefined;
     this.view.snapshot = next;
     this.view.connection = 'online';
     this.publish(incoming);
@@ -118,8 +122,12 @@ export class FriendClient {
             character: this.character(), session: this.session, visitActions: true, ...(revision === undefined ? {} : { revision, epoch: this.view.snapshot?.epoch }),
           }, device.token, controller.signal);
           if (controller.signal.aborted) return;
-          if (this.view.connection !== 'online') { this.view.snapshot = null; this.view.error = ''; }
+          if (this.view.connection !== 'online') this.view.error = '';
           this.accept(next);
+          if (!next.binding) {
+            if (this.sync === controller) this.sync = undefined;
+            return;
+          }
         } catch (error) {
           if (controller.signal.aborted) return;
           this.view.connection = error instanceof ApiError && error.status === 401 ? 'expired' : 'offline';
@@ -148,14 +156,40 @@ export class FriendClient {
     let page: HistoryPage | undefined;
     let ok = false;
     try {
-      if (action.kind === 'connect') {
-        if (this.device) throw new SyntaxError('请先断开当前设备');
-        this.view.url = serviceUrl(action.url);
-        this.view.name = action.name.trim();
-        const result = await post<{ token: string }>(this.view.url, '/register', { name: this.view.name, accessKey: action.accessKey.trim() });
-        this.device = { url: this.view.url, name: this.view.name, token: result.token };
-        localStorage.setItem(storageKey, JSON.stringify(this.device));
-        this.listen();
+      if (action.kind === 'claim') {
+        const url = serviceUrl(action.url);
+        const name = action.name.trim();
+        const code = action.code.trim();
+        if (!/^[a-f0-9]{32}$/i.test(code)) throw new SyntaxError('请输入完整的 32 位配对码');
+        if (this.device && this.device.url !== url) throw new SyntaxError('请先断开当前服务');
+        const existing = this.device;
+        const device = existing ?? { url, name, token: requestId() + requestId() };
+        // Save the credential before claiming a seat so a lost response cannot claim another.
+        if (!existing) {
+          localStorage.setItem(storageKey, JSON.stringify(device));
+          this.device = device;
+          this.view.url = url;
+          this.view.name = name;
+        }
+        let next: Snapshot;
+        try {
+          next = await post<Snapshot>(url, '/claim', { name, code }, device.token);
+        } catch (error) {
+          if (!existing) {
+            if (error instanceof ApiError && error.status < 500) {
+              localStorage.removeItem(storageKey);
+              this.device = null;
+            } else {
+              this.listen(false);
+            }
+          }
+          throw error;
+        }
+        device.name = next.own.name;
+        localStorage.setItem(storageKey, JSON.stringify(device));
+        this.view.name = device.name;
+        this.accept(next);
+        this.listen(false);
       } else if (action.kind === 'forget') {
         if (this.view.snapshot?.binding && this.view.connection !== 'expired') {
           throw new SyntaxError('请先解除好友绑定或取消邀请');
@@ -167,6 +201,7 @@ export class FriendClient {
         this.view.snapshot = null;
         this.view.url = '';
         this.view.name = '';
+        this.view.notice = undefined;
         this.view.connection = 'setup';
       } else if (action.kind === 'reconnect') {
         if (this.device) this.listen();

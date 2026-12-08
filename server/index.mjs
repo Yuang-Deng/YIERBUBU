@@ -1,13 +1,16 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+import { isIP } from 'node:net';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+process.umask(0o077);
 const dbPath = resolve(process.env.YIERBUBU_DB ?? 'server/.data/friends.sqlite');
 mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
 const db = new DatabaseSync(dbPath);
 db.exec(`
+  PRAGMA busy_timeout = 3000;
   PRAGMA journal_mode = WAL;
   CREATE TABLE IF NOT EXISTS devices (
     id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
@@ -17,6 +20,11 @@ db.exec(`
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, guest TEXT, expires INTEGER NOT NULL,
     active INTEGER NOT NULL DEFAULT 0, owner_read INTEGER NOT NULL DEFAULT 0,
     guest_read INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS pair_codes (
+    id TEXT PRIMARY KEY, code_hash TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL,
+    first TEXT, second TEXT, first_confirmed INTEGER NOT NULL DEFAULT 0,
+    second_confirmed INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY, pair TEXT NOT NULL, sender TEXT NOT NULL,
@@ -29,10 +37,13 @@ db.exec(`
 const bytes = (length) => randomBytes(length).toString('hex');
 const hash = (token) => createHash('sha256').update(token).digest('hex');
 const port = process.env.YIERBUBU_PORT ?? 4319;
-const accessKey = process.env.YIERBUBU_JOIN_KEY;
+const trustProxy = process.env.YIERBUBU_TRUST_PROXY === '1';
+const pairLimit = 10;
+const codeLifetime = 24 * 60 * 60_000;
 const presence = new Map();
 const visits = new Map();
-const registrations = new Map();
+const claimAttempts = new Map();
+let claimWindow = { until: 0, count: 0 };
 const waiting = new Set();
 const gifts = new Set(['heart', 'flowers', 'tea']);
 const playDuration = new Map([['highFive', 2150], ['hug', 2500], ['milkTea', 3950]]);
@@ -70,10 +81,107 @@ function label(value, limit) {
   return clean;
 }
 
-function pairFor(id, now) {
+function writeTransaction(run) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = run();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+function issueCode() {
+  return writeTransaction(() => {
+    const now = Date.now();
+    const used = db.prepare(`
+      SELECT (SELECT count(*) FROM pairs WHERE active = 1)
+           + (SELECT count(*) FROM pair_codes WHERE expires > ?) AS total
+    `).get(now).total;
+    check(used < pairLimit, '10 组配对名额已满');
+    const code = bytes(16);
+    const expires = now + codeLifetime;
+    db.prepare('INSERT INTO pair_codes (id, code_hash, expires) VALUES (?, ?, ?)')
+      .run(bytes(16), hash(code), expires);
+    return { code, expiresAt: new Date(expires).toISOString(), remaining: pairLimit - used - 1 };
+  });
+}
+
+function pairFor(id) {
+  return db.prepare('SELECT * FROM pairs WHERE active = 1 AND (owner = ? OR guest = ?)').get(id, id);
+}
+
+function pendingFor(id, now) {
   return db.prepare(`
-    SELECT * FROM pairs WHERE (owner = ? OR guest = ?) AND (active = 1 OR expires > ?)
+    SELECT * FROM pair_codes WHERE (first = ? OR second = ?) AND expires > ?
   `).get(id, id, now);
+}
+
+function deviceFor(token) {
+  return token && db.prepare('SELECT id, name, quiet FROM devices WHERE token = ?').get(hash(token));
+}
+
+function limitClaims(req, now) {
+  const forwarded = req.headers['x-forwarded-for'];
+  const ip = trustProxy && req.socket.remoteAddress === '127.0.0.1' &&
+    typeof forwarded === 'string' && isIP(forwarded.trim()) ? forwarded.trim() : req.socket.remoteAddress;
+  if (claimWindow.until <= now) claimWindow = { until: now + 60_000, count: 0 };
+  check(claimWindow.count < 120, '配对尝试过多，请稍后再试', 429);
+  claimWindow.count += 1;
+  const existing = claimAttempts.get(ip);
+  const limit = existing?.until > now ? existing : { until: now + 60_000, count: 0 };
+  check(limit.count < 25, '配对尝试过多，请稍后再试', 429);
+  limit.count += 1;
+  claimAttempts.set(ip, limit);
+}
+
+function claimCode(token, body, now) {
+  const code = typeof body.code === 'string' ? body.code.trim().toLowerCase() : '';
+  check(token && /^[0-9a-f]{32}$/.test(code), '配对码格式有误');
+  return writeTransaction(() => {
+    const room = db.prepare('SELECT * FROM pair_codes WHERE code_hash = ? AND expires > ?').get(hash(code), now);
+    check(room, '配对码已失效，请使用新码', 404);
+    let device = deviceFor(token);
+    if (device) {
+      check(!pairFor(device.id), '请先解除当前好友绑定', 409);
+      const pending = pendingFor(device.id, now);
+      if (pending?.id === room.id) return device;
+      check(!pending, '请先取消当前配对', 409);
+    }
+    check(!room.second, '这组配对码已有两台设备加入', 409);
+    const name = label(body.name ?? device?.name, 20);
+    if (!device) {
+      device = { id: bytes(12), name, quiet: 0 };
+      db.prepare('INSERT INTO devices (id, token, name) VALUES (?, ?, ?)').run(device.id, hash(token), name);
+    } else if (device.name !== name) {
+      db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(name, device.id);
+      device.name = name;
+    }
+    db.prepare(room.first ? 'UPDATE pair_codes SET second = ? WHERE id = ?'
+      : 'UPDATE pair_codes SET first = ? WHERE id = ?').run(device.id, room.id);
+    return device;
+  });
+}
+
+function confirmPair(id, binding, now) {
+  writeTransaction(() => {
+    const bound = pairFor(id);
+    if (bound && bound.id === binding) return;
+    const room = pendingFor(id, now);
+    check(room?.id === binding && room?.second, '配对已变化，请重新查看', 409);
+    check(!pairFor(room.first) && !pairFor(room.second), '已有设备绑定了好友', 409);
+    const first = room.first === id;
+    if (first ? room.second_confirmed : room.first_confirmed) {
+      db.prepare('INSERT INTO pairs (id, owner, guest, expires, active) VALUES (?, ?, ?, ?, 1)')
+        .run(room.id, room.first, room.second, room.expires);
+      db.prepare('DELETE FROM pair_codes WHERE id = ?').run(room.id);
+    } else {
+      db.prepare(first ? 'UPDATE pair_codes SET first_confirmed = 1 WHERE id = ?'
+        : 'UPDATE pair_codes SET second_confirmed = 1 WHERE id = ?').run(room.id);
+    }
+  });
 }
 
 function peerId(pair, id) {
@@ -110,26 +218,36 @@ function rows(pair, before = Number.MAX_SAFE_INTEGER, giftsOnly = false) {
 }
 
 function snapshot(device, now) {
-  const pair = pairFor(device.id, now);
+  const pair = pairFor(device.id);
   const own = { id: device.id, name: device.name, quiet: !!device.quiet };
   const result = { epoch, revision, serverTime: now, own, binding: null, peer: null, visit: null, unread: 0, messages: [], more: false };
-  if (!pair) return result;
+  if (!pair) {
+    const room = pendingFor(own.id, now);
+    if (room) {
+      const first = room.first === own.id;
+      const other = first ? room.second : room.first;
+      result.binding = { id: room.id, phase: room.second ? 'confirm' : 'waiting',
+        confirmed: !!(first ? room.first_confirmed : room.second_confirmed) };
+      if (other) {
+        const peer = db.prepare('SELECT name, quiet FROM devices WHERE id = ?').get(other);
+        result.peer = { name: peer.name, quiet: !!peer.quiet, online: presence.has(other) };
+      }
+    }
+    return result;
+  }
   const owner = pair.owner === own.id;
   const other = peerId(pair, own.id);
-  const peer = other && db.prepare('SELECT name, quiet FROM devices WHERE id = ?').get(other);
-  result.binding = { id: pair.id, owner, phase: pair.active ? 'bound' : pair.guest ? 'confirm' : 'invite',
-    ...(owner && !pair.active ? { code: pair.id } : {}) };
-  if (peer) result.peer = { name: peer.name, quiet: !!peer.quiet, online: presence.has(other) };
-  if (pair.active) {
-    const visit = visitFor(pair, now);
-    if (visit) result.visit = {
-      ...visit, canPlay: !!canPlay(visit),
-      interaction: visit.interaction?.endsAt > now ? visit.interaction : undefined,
-    };
-    result.unread = db.prepare('SELECT count(*) AS total FROM messages WHERE pair = ? AND sender <> ? AND id > ?')
-      .get(pair.id, own.id, owner ? pair.owner_read : pair.guest_read).total;
-    Object.assign(result, rows(pair.id));
-  }
+  const peer = db.prepare('SELECT name, quiet FROM devices WHERE id = ?').get(other);
+  result.binding = { id: pair.id, owner, phase: 'bound' };
+  result.peer = { name: peer.name, quiet: !!peer.quiet, online: presence.has(other) };
+  const visit = visitFor(pair, now);
+  if (visit) result.visit = {
+    ...visit, canPlay: !!canPlay(visit),
+    interaction: visit.interaction?.endsAt > now ? visit.interaction : undefined,
+  };
+  result.unread = db.prepare('SELECT count(*) AS total FROM messages WHERE pair = ? AND sender <> ? AND id > ?')
+    .get(pair.id, own.id, owner ? pair.owner_read : pair.guest_read).total;
+  Object.assign(result, rows(pair.id));
   return result;
 }
 
@@ -149,10 +267,11 @@ function sweep() {
       changed = true;
     }
   }
-  for (const [ip, info] of registrations) {
-    if (info.until <= now) registrations.delete(ip);
+  for (const [ip, info] of claimAttempts) {
+    if (info.until <= now) claimAttempts.delete(ip);
   }
   if (db.prepare('DELETE FROM pairs WHERE active = 0 AND expires <= ?').run(now).changes) changed = true;
+  if (db.prepare('DELETE FROM pair_codes WHERE expires <= ?').run(now).changes) changed = true;
   if (changed) notify();
 }
 setInterval(sweep, 1_000).unref();
@@ -193,34 +312,26 @@ const server = createServer(async (req, res) => {
     check(req.headers['content-type']?.split(';')[0] === 'application/json', '请求格式有误', 415);
     const body = await bodyOf(req);
     const now = Date.now();
-    if (req.url === '/register') {
-      const name = label(body.name, 20);
-      const ip = req.socket.remoteAddress;
-      const limit = registrations.get(ip) ?? { count: 0, until: now + 60_000 };
-      check(limit.count < 20, '创建过于频繁，请稍后再试', 429);
-      registrations.set(ip, { ...limit, count: limit.count + 1 });
-      if (accessKey) {
-        const candidate = typeof body.accessKey === 'string' ? body.accessKey : '';
-        check(timingSafeEqual(Buffer.from(hash(candidate), 'hex'), Buffer.from(hash(accessKey), 'hex')),
-          '服务接入码有误', 403);
-      }
-      const token = bytes(32);
-      db.prepare('INSERT INTO devices (id, token, name) VALUES (?, ?, ?)').run(bytes(12), hash(token), name);
-      return send(201, { token });
-    }
     const token = req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1];
-    const device = token && db.prepare('SELECT id, name, quiet FROM devices WHERE token = ?').get(hash(token));
+    if (req.url === '/claim') {
+      limitClaims(req, now);
+      const device = claimCode(token, body, now);
+      notify();
+      return send(200, snapshot(device, now));
+    }
+    const device = deviceFor(token);
     check(device, '设备身份无效，请重新连接服务', 401);
     const id = device.id;
 
     if (req.url === '/sync') {
       check(body.character === '一二' || body.character === '布布', '角色无效');
       check(typeof body.session === 'string' && /^[0-9a-f]{32}$/.test(body.session), '会话无效');
+      const pair = pairFor(id);
+      if (!pair && !pendingFor(id, now)) return send(200, snapshot(device, now));
       const previous = presence.get(id);
       const visitActions = body.visitActions === true;
       presence.set(id, { until: now + onlineMs, session: body.session, character: body.character, visitActions });
       if (previous?.session !== body.session) {
-        const pair = pairFor(id, now);
         if (pair) visits.delete(pair.id);
         notify();
       } else if (previous.visitActions !== visitActions) notify();
@@ -229,33 +340,25 @@ const server = createServer(async (req, res) => {
       return send(200, snapshot(current, Date.now()));
     }
 
-    const pair = pairFor(id, now);
+    const pair = pairFor(id);
     const owner = pair?.owner === id;
     switch (req.url) {
-      case '/invite':
-        check(!pair, '请先解除当前绑定或取消邀请', 409);
-        db.prepare('INSERT INTO pairs (id, owner, expires) VALUES (?, ?, ?)').run(bytes(8), id, now + 10 * 60_000);
-        break;
-      case '/join': {
-        check(!pair, '已有绑定或待确认邀请', 409);
-        const code = typeof body.code === 'string' ? body.code.trim().toLowerCase() : '';
-        const invited = db.prepare('SELECT * FROM pairs WHERE id = ? AND guest IS NULL AND expires > ?').get(code, now);
-        check(invited && invited.owner !== id, '邀请码无效、已使用或已过期', 404);
-        db.prepare('UPDATE pairs SET guest = ? WHERE id = ?').run(id, code);
-        break;
-      }
       case '/confirm':
-        check(pair && owner && pair.guest && !pair.active && pair.id === body.binding, '邀请已变化，请重新确认', 409);
-        db.prepare('UPDATE pairs SET active = 1 WHERE id = ?').run(pair.id);
+        confirmPair(id, body.binding, now);
+        break;
+      case '/cancel':
+        writeTransaction(() => {
+          const room = pendingFor(id, now);
+          check(room && room.id === body.binding, '配对已结束', 409);
+          db.prepare('DELETE FROM pair_codes WHERE id = ?').run(room.id);
+        });
         break;
       case '/unbind':
         check(pair && pair.id === body.binding, '绑定已变化', 409);
-        db.exec('BEGIN');
-        try {
+        writeTransaction(() => {
           db.prepare('DELETE FROM messages WHERE pair = ?').run(pair.id);
           db.prepare('DELETE FROM pairs WHERE id = ?').run(pair.id);
-          db.exec('COMMIT');
-        } catch (error) { db.exec('ROLLBACK'); throw error; }
+        });
         visits.delete(pair.id);
         break;
       case '/quiet':
@@ -343,4 +446,12 @@ const server = createServer(async (req, res) => {
     send(error.status ?? 500, { error: error.status ? error.message : '服务暂时无法处理请求' });
   }
 });
-server.listen(Number(port), '127.0.0.1', () => console.log(`好友服务 http://127.0.0.1:${server.address().port}`));
+if (process.argv.length === 2) {
+  server.listen(Number(port), '127.0.0.1', () => console.log(`好友服务 http://127.0.0.1:${server.address().port}`));
+} else if (process.argv.length === 3 && process.argv[2] === 'issue') {
+  try { console.log(JSON.stringify(issueCode())); }
+  catch (error) { console.error(error.message); process.exitCode = 1; }
+} else {
+  console.error('用法：node server/index.mjs [issue]');
+  process.exitCode = 2;
+}
