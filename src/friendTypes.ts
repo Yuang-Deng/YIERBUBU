@@ -7,12 +7,29 @@ export const gifts = {
 } as const;
 export type Gift = keyof typeof gifts;
 
+export const visitActions = {
+  highFive: '击掌',
+  hug: '抱抱',
+  milkTea: '一起喝奶茶',
+} as const;
+export type VisitMotion = keyof typeof visitActions;
+
+export interface VisitInteraction {
+  id: string;
+  motion: VisitMotion;
+  host: Character;
+  startsAt: number;
+  endsAt: number;
+}
+
 export interface Visit {
   id: string;
   from: string;
   to: string;
   character: Character;
   phase: 'pending' | 'visiting';
+  canPlay?: boolean;
+  interaction?: VisitInteraction;
 }
 
 export interface HistoryPage {
@@ -30,6 +47,7 @@ export interface Message {
 export interface Snapshot extends HistoryPage {
   epoch: string;
   revision: number;
+  serverTime?: number;
   own: { id: string; name: string; quiet: boolean };
   binding: { id: string; owner: boolean; phase: 'invite' | 'confirm' | 'bound'; code?: string } | null;
   peer: { name: string; quiet: boolean; online: boolean } | null;
@@ -53,6 +71,7 @@ export type FriendAction =
   | { kind: 'join'; code: string }
   | { kind: 'confirm' | 'unbind'; binding: string }
   | { kind: 'quiet'; enabled: boolean }
+  | { kind: 'play'; motion: VisitMotion; visit: string }
   | { kind: 'read'; through: number }
   | { kind: 'history' | 'gifts'; before: number }
   | { kind: 'message'; request: string; messageKind: 'text' | 'gift'; body: string };

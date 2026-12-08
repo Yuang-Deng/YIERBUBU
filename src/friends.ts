@@ -1,7 +1,7 @@
 import './friends.css';
 import { connectPanel } from './friendBridge';
 import { tauri } from './desktopApi';
-import { gifts, requestId, type FriendAction, type FriendView, type Gift, type Message } from './friendTypes';
+import { gifts, requestId, visitActions, type VisitMotion, type FriendAction, type FriendView, type Gift, type Message } from './friendTypes';
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => element<HTMLButtonElement>(id);
@@ -18,6 +18,7 @@ const time = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric'
 const messages = element('messages');
 const giftMessages = element('gift-messages');
 const draft = input('draft');
+const actionButtons = document.querySelectorAll<HTMLButtonElement>('[data-motion]');
 let view: FriendView;
 let bindingId: string | undefined;
 let earlier: Message[] = [];
@@ -131,6 +132,10 @@ function render(next: FriendView) {
   text('error', view.error);
   show('error', !!view.error);
   const setup = view.connection === 'setup';
+  if (setup && view.settled?.ok) {
+    input('url').value = view.url;
+    input('name').value = view.name;
+  }
   if (!setup) input('access-key').value = '';
   show('setup', setup);
   if (setup && input('url').value === '') input('url').value = view.url;
@@ -169,6 +174,15 @@ function render(next: FriendView) {
     : peer.online ? peer.quiet ? '在线 · 免打扰' : '在线' : '离线');
   text('visit', visit ? away ? '叫回来' : '送 TA 回家' : '去串门');
   button('visit').disabled = !active || (!visit && (!peer.online || peer.quiet));
+  const visiting = online && visit?.phase === 'visiting';
+  show('visit-actions', visiting);
+  if (visiting) {
+    const feedback = !visit.canPlay ? '双方更新桌宠后就能一起玩'
+      : visit.interaction ? `正在${visitActions[visit.interaction.motion]}` : '';
+    text('visit-action-status', feedback);
+    show('visit-action-status', !!feedback);
+    for (const item of actionButtons) item.disabled = !active || !visit.canPlay || !!visit.interaction;
+  }
   input('quiet').checked = quietPending?.enabled ?? state.own.quiet;
   input('quiet').disabled = !active;
   button('unbind').disabled = !active;
@@ -253,6 +267,12 @@ button('unbind').onclick = () => {
 button('retry').onclick = () => send({ kind: 'reconnect' });
 button('forget').onclick = () => send({ kind: 'forget' });
 button('visit').onclick = () => send({ kind: view.snapshot?.visit ? 'return' : 'visit' });
+for (const item of actionButtons) item.onclick = () => {
+  const visit = view.snapshot?.visit;
+  if (visit?.phase === 'visiting' && visit.canPlay && !visit.interaction) {
+    send({ kind: 'play', motion: item.dataset.motion as VisitMotion, visit: visit.id });
+  }
+};
 input('quiet').onchange = () => {
   const enabled = input('quiet').checked;
   quietPending = { id: send({ kind: 'quiet', enabled }), enabled };

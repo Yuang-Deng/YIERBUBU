@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
+import { setTimeout as wait } from 'node:timers/promises';
 import test from 'node:test';
 
 const id = () => randomBytes(16).toString('hex');
@@ -44,7 +45,8 @@ test('private binding, visits and durable delivery over HTTP', async () => {
     return result;
   }
   const register = async (name) => (await request('/register', null, { name, accessKey }, 201)).token;
-  const sync = (token, session = id(), character = '一二') => request('/sync', token, { session, character });
+  const sync = (token, session = id(), character = '一二', visitActions = true) =>
+    request('/sync', token, { session, character, visitActions });
 
   try {
     await start();
@@ -74,7 +76,32 @@ test('private binding, visits and durable delivery over HTTP', async () => {
     await request('/arrive', alice, { binding, visit: visit.id }, 409);
     const arrived = await request('/arrive', bob, { binding, visit: visit.id });
     assert.equal(arrived.visit.phase, 'visiting');
+    const greeting = arrived.visit.interaction;
+    assert.equal(greeting.motion, 'highFive');
+    assert.equal(greeting.host, '布布');
+    assert.ok(greeting.startsAt > arrived.serverTime);
+    assert.deepEqual((await sync(alice, aSession)).visit.interaction, greeting);
+    await request('/play', other, { binding, visit: visit.id, motion: 'hug' }, 409);
+    await request('/play', alice, { binding, visit: visit.id, motion: 'hug' }, 409);
+    await wait(greeting.endsAt - arrived.serverTime + 25);
+    assert.equal((await sync(bob, bSession, '布布')).visit.interaction, undefined);
+    await request('/play', bob, { binding, visit: visit.id, motion: 'invalid' }, 400);
+    const hug = (await request('/play', alice, { binding, visit: visit.id, motion: 'hug' })).visit.interaction;
+    assert.equal(hug.motion, 'hug');
+    assert.deepEqual((await sync(bob, bSession, '布布')).visit.interaction, hug);
+    await request('/play', bob, { binding, visit: visit.id, motion: 'milkTea' }, 409);
     assert.equal((await request('/return', bob, { binding, visit: visit.id })).visit, null);
+    await request('/play', alice, { binding, visit: visit.id, motion: 'milkTea' }, 409);
+
+    // An existing client can still visit, and neither side starts an interaction it can't show.
+    await sync(bob, bSession, '布布', false);
+    const legacy = (await request('/visit', alice, { binding })).visit;
+    const legacyArrival = (await request('/arrive', bob, { binding, visit: legacy.id })).visit;
+    assert.equal(legacyArrival.canPlay, false);
+    assert.equal(legacyArrival.interaction, undefined);
+    await request('/play', alice, { binding, visit: legacy.id, motion: 'milkTea' }, 409);
+    await request('/return', bob, { binding, visit: legacy.id });
+    await sync(bob, bSession, '布布');
     const more = (await request('/visit', alice, { binding })).visit;
     await request('/arrive', bob, { binding, visit: more.id });
     assert.equal((await sync(alice)).visit, null, 'a restarted client ends its visit');

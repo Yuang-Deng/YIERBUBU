@@ -40,9 +40,9 @@ function serviceUrl(raw: string): string {
   let url: URL;
   try { url = new URL(raw.trim()); } catch { throw new SyntaxError('请输入完整的服务地址'); }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if ((url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) ||
+  if ((url.protocol !== 'https:' && !(import.meta.env.DEV && loopback && url.protocol === 'http:')) ||
       url.username || url.password || url.search || url.hash) {
-    throw new SyntaxError('公网服务请使用 HTTPS 地址');
+    throw new SyntaxError('请输入 HTTPS 服务地址');
   }
   return url.href.replace(/\/$/, '');
 }
@@ -61,7 +61,7 @@ function loadDevice(): Device | null {
 export class FriendClient {
   private device = loadDevice();
   private view: FriendView = {
-    url: this.device?.url ?? 'http://127.0.0.1:4319', name: this.device?.name ?? '',
+    url: this.device?.url ?? '', name: this.device?.name ?? '',
     connection: 'setup', snapshot: null, busy: false, error: '',
   };
   private sync?: AbortController;
@@ -115,7 +115,7 @@ export class FriendClient {
         try {
           const revision = this.view.snapshot?.revision;
           const next = await post<Snapshot>(device.url, '/sync', {
-            character: this.character(), session: this.session, ...(revision === undefined ? {} : { revision, epoch: this.view.snapshot?.epoch }),
+            character: this.character(), session: this.session, visitActions: true, ...(revision === undefined ? {} : { revision, epoch: this.view.snapshot?.epoch }),
           }, device.token, controller.signal);
           if (controller.signal.aborted) return;
           if (this.view.connection !== 'online') { this.view.snapshot = null; this.view.error = ''; }
@@ -165,6 +165,8 @@ export class FriendClient {
         this.device = null;
         localStorage.removeItem(storageKey);
         this.view.snapshot = null;
+        this.view.url = '';
+        this.view.name = '';
         this.view.connection = 'setup';
       } else if (action.kind === 'reconnect') {
         if (this.device) this.listen();
@@ -172,7 +174,7 @@ export class FriendClient {
         const device = this.device;
         if (!device || this.view.connection !== 'online') throw new SyntaxError('好友服务未连接');
         const { binding, visit } = this.view.snapshot!;
-        const payload = { ...action, binding: 'binding' in action ? action.binding : binding?.id, visit: visit?.id };
+        const payload = { ...action, binding: 'binding' in action ? action.binding : binding?.id, visit: 'visit' in action ? action.visit : visit?.id };
         if (action.kind === 'history' || action.kind === 'gifts') {
           page = await post<HistoryPage>(device.url, '/' + action.kind, payload, device.token);
         } else {

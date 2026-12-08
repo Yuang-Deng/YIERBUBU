@@ -100,6 +100,7 @@ interface TeaPose {
 }
 
 interface BobaPose {
+  toast?: number;
   armReach: number;
   cupLift: number;
   suck: number;
@@ -1428,9 +1429,10 @@ export function drawBobaCupAndArms(
     ctx.transform(bearToScene.a, bearToScene.b, bearToScene.c, bearToScene.d, bearToScene.e, bearToScene.f);
 
     const liftY = (1 - lift) * 44;
-    const cupX = 109.5;
-    const cupY = 146.5 + liftY - suck * 1.1;
-    const cupRot = -0.02 + suck * 0.01;
+    const toast = pose.toast ?? 0;
+    const cupX = 109.5 - toast * 54;
+    const cupY = 146.5 + liftY - suck * 1.1 + toast * 14;
+    const cupRot = -0.02 + suck * 0.01 - toast * 0.17;
     const topHW = 15.5;
     const botHW = 11.8;
     const bodyTop = -14;

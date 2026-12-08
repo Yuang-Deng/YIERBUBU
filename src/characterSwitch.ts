@@ -57,6 +57,13 @@ function paint(ctx: CanvasRenderingContext2D, frame: number, {
   ctx.restore();
 }
 
+export function drawHighFiveSprite(ctx: CanvasRenderingContext2D, progress: number, x: number, y: number,
+  scale: number, alpha: number, mirror: boolean,
+): void {
+  paint(ctx, pairFrame + Math.min(14, Math.floor(progress * 16)),
+    { x, y, pivotX: 0, pivotY: 0, scale, alpha, mirror });
+}
+
 function shadow(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, alpha: number): void {
   if (alpha <= 0) return;
   ctx.save();
@@ -213,11 +220,10 @@ export function drawCharacterSwitch(ctx: CanvasRenderingContext2D, time: number,
   }
   if (time >= pairStart && time < pairEnd + 110) {
     const alpha = meetIn * (1 - meetOut);
-    const frame = Math.min(14, Math.floor((time - pairStart) / 90));
     const mirror = from === '一二';
     shadow(ctx, newX, 386, 64, 0.1 * alpha);
     shadow(ctx, oldX, 386, 68, 0.1 * alpha);
-    paint(ctx, pairFrame + frame, { x: mirror ? 507 : 152, y: 22, pivotX: 0, pivotY: 0, scale: 1.6, alpha, mirror });
+    drawHighFiveSprite(ctx, (time - pairStart) / 1_440, mirror ? 507 : 152, 22, 1.6, alpha, mirror);
   }
   if (time >= pairEnd) {
     const approach = between(time, 3_260, 3_800);

@@ -7,7 +7,7 @@ import type { FriendAction, FriendRequest, FriendView, Message, Visit } from './
 const panelLabel = 'friends';
 
 export function startFriends(character: () => Character,
-  onScene: (away: boolean, visitor: Visit | null, message?: Message) => void) {
+  onScene: (away: boolean, visit: Visit | null, serverTime?: number, message?: Message) => void) {
   const dialog = document.querySelector<HTMLDialogElement>('#friend-preview')!;
   let frame: HTMLIFrameElement | undefined;
   let ready = false;
@@ -30,7 +30,7 @@ export function startFriends(character: () => Character,
     const unread = snap?.unread ?? 0;
     document.querySelector<HTMLElement>('#friend-preview-open')!.textContent = unread ? `好友（${unread}）` : '好友';
     const own = snap?.own.id;
-    onScene(active !== null && active.from === own, active?.to === own ? active : null, message);
+    onScene(active !== null && active.from === own, active, snap?.serverTime, message);
     sendState();
   });
 

@@ -35,6 +35,7 @@ const visits = new Map();
 const registrations = new Map();
 const waiting = new Set();
 const gifts = new Set(['heart', 'flowers', 'tea']);
+const playDuration = new Map([['highFive', 2150], ['hug', 2500], ['milkTea', 3950]]);
 const onlineMs = 18_000;
 const pendingMs = 10_000;
 const epoch = bytes(12);
@@ -89,6 +90,17 @@ function visitFor(pair, now) {
   return visit ?? null;
 }
 
+function canPlay(visit) {
+  return presence.get(visit.from)?.visitActions && presence.get(visit.to)?.visitActions;
+}
+
+function startInteraction(visit, motion, startsAt) {
+  visit.interaction = {
+    id: bytes(12), motion, host: presence.get(visit.to).character,
+    startsAt, endsAt: startsAt + playDuration.get(motion),
+  };
+}
+
 function rows(pair, before = Number.MAX_SAFE_INTEGER, giftsOnly = false) {
   const messages = db.prepare(`
     SELECT id, sender, kind, body, time FROM messages
@@ -100,7 +112,7 @@ function rows(pair, before = Number.MAX_SAFE_INTEGER, giftsOnly = false) {
 function snapshot(device, now) {
   const pair = pairFor(device.id, now);
   const own = { id: device.id, name: device.name, quiet: !!device.quiet };
-  const result = { epoch, revision, own, binding: null, peer: null, visit: null, unread: 0, messages: [], more: false };
+  const result = { epoch, revision, serverTime: now, own, binding: null, peer: null, visit: null, unread: 0, messages: [], more: false };
   if (!pair) return result;
   const owner = pair.owner === own.id;
   const other = peerId(pair, own.id);
@@ -109,7 +121,11 @@ function snapshot(device, now) {
     ...(owner && !pair.active ? { code: pair.id } : {}) };
   if (peer) result.peer = { name: peer.name, quiet: !!peer.quiet, online: presence.has(other) };
   if (pair.active) {
-    result.visit = visitFor(pair, now);
+    const visit = visitFor(pair, now);
+    if (visit) result.visit = {
+      ...visit, canPlay: !!canPlay(visit),
+      interaction: visit.interaction?.endsAt > now ? visit.interaction : undefined,
+    };
     result.unread = db.prepare('SELECT count(*) AS total FROM messages WHERE pair = ? AND sender <> ? AND id > ?')
       .get(pair.id, own.id, owner ? pair.owner_read : pair.guest_read).total;
     Object.assign(result, rows(pair.id));
@@ -127,6 +143,9 @@ function sweep() {
     if (!presence.has(visit.from) || !presence.has(visit.to) ||
         (visit.phase === 'pending' && visit.expires <= now)) {
       visits.delete(id);
+      changed = true;
+    } else if (visit.interaction?.endsAt <= now) {
+      delete visit.interaction;
       changed = true;
     }
   }
@@ -198,12 +217,13 @@ const server = createServer(async (req, res) => {
       check(body.character === '一二' || body.character === '布布', '角色无效');
       check(typeof body.session === 'string' && /^[0-9a-f]{32}$/.test(body.session), '会话无效');
       const previous = presence.get(id);
-      presence.set(id, { until: now + onlineMs, session: body.session, character: body.character });
+      const visitActions = body.visitActions === true;
+      presence.set(id, { until: now + onlineMs, session: body.session, character: body.character, visitActions });
       if (previous?.session !== body.session) {
         const pair = pairFor(id, now);
         if (pair) visits.delete(pair.id);
         notify();
-      }
+      } else if (previous.visitActions !== visitActions) notify();
       if (body.epoch === epoch && body.revision === revision) await waitForChange(res);
       const current = db.prepare('SELECT id, name, quiet FROM devices WHERE id = ?').get(id);
       return send(200, snapshot(current, Date.now()));
@@ -265,6 +285,14 @@ const server = createServer(async (req, res) => {
             check(visit?.to === id && visit.id === body.visit && visit.phase === 'pending' && !device.quiet,
               '串门请求已结束', 409);
             visit.phase = 'visiting';
+            if (canPlay(visit)) startInteraction(visit, 'highFive', now + 850);
+            break;
+          case '/play':
+            check(visit?.phase === 'visiting' && visit.id === body.visit, '串门已经结束', 409);
+            check(canPlay(visit), '双方都需要更新桌宠才能一起玩', 409);
+            check(playDuration.has(body.motion), '互动动作无效');
+            check(!visit.interaction || visit.interaction.endsAt <= now, '等当前动作结束再玩吧', 409);
+            startInteraction(visit, body.motion, now + 230);
             break;
           case '/return':
             check(visit && visit.id === body.visit, '宠物已经回家', 409);

@@ -7,7 +7,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v0.1.0-f28ba6?style=flat-square" alt="Version v0.1.0" />
+    <img src="https://img.shields.io/badge/Version-v0.2.0-f28ba6?style=flat-square" alt="Version v0.2.0" />
     <img src="https://img.shields.io/badge/Tauri-v2%20%2B%20Rust-c98660?style=flat-square&logo=tauri&logoColor=fff" alt="Tauri v2 + Rust" />
     <img src="https://img.shields.io/badge/Frontend-TypeScript%20%2B%20Canvas%202D-583a2e?style=flat-square&logo=typescript&logoColor=fff" alt="TypeScript + Canvas 2D" />
     <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%2010%2F11%20%7C%20Ubuntu%20Xorg%20%7C%20Web%20%E9%A2%84%E8%A7%88-818cf8?style=flat-square" alt="Platform macOS, Windows, Ubuntu Xorg & Web" />
@@ -249,7 +249,7 @@ sudo apt install ./src-tauri/target/release/bundle/deb/*.deb
 
 ## 好友联机
 
-从桌宠右键菜单或托盘打开「好友」。两位玩家分别填写昵称和同一个服务地址；管理员开启服务接入码时，也需要填写接入码。一方创建邀请码，另一方申请绑定，再由创建方确认。好友在线且未开启免打扰时，可以去串门。好友离线时，文字和礼物会在对方下次连接后显示。
+从桌宠右键菜单或托盘打开「好友」。两位玩家分别填写昵称和同一个服务地址；管理员开启服务接入码时，也需要填写接入码。一方创建邀请码，另一方申请绑定，再由创建方确认。好友在线且未开启免打扰时，可以去串门。双方使用支持互动的版本时，到访会自动击掌，也可以在好友面板点击「击掌」「抱抱」或「一起喝奶茶」。好友离线时，文字和礼物会在对方下次连接后显示。
 
 ### 本机试玩
 
@@ -260,7 +260,7 @@ npm run friends:server
 npm run dev
 ```
 
-用两个独立浏览器配置打开 `http://127.0.0.1:1420`，从顶部进入「好友」。两端填写 `http://127.0.0.1:4319`，本地测试可以留空服务接入码。桌宠安装包也可连接同一个服务。
+用两个独立浏览器配置打开 `http://127.0.0.1:1420`，从顶部进入「好友」。两端填写 `http://127.0.0.1:4319`。发行版仅接受有受信任证书的 HTTPS 服务地址。
 
 ### 自建联网服务
 

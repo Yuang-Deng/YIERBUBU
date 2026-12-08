@@ -17,8 +17,8 @@
 
     <form id="setup" class="card" hidden>
       <label>你的昵称 <input id="name" required maxlength="20" autocomplete="off" placeholder="怎么称呼你？"></label>
-      <label>服务地址 <input id="url" required type="url" autocomplete="off"></label>
-      <label>服务接入码 <input id="access-key" type="password" maxlength="128" autocomplete="off" placeholder="本地测试可留空"></label>
+      <label>服务地址 <input id="url" required type="url" autocomplete="off" placeholder="https://"></label>
+      <label>服务接入码 <input id="access-key" type="password" maxlength="128" autocomplete="off" placeholder="输入服务接入码"></label>
       <button class="primary">连接服务</button>
     </form>
 
@@ -43,6 +43,14 @@
           <span class="avatar" aria-hidden="true">🐾</span>
           <div class="identity"><h2 id="peer"></h2><p id="presence"></p></div>
           <button id="visit" class="primary" type="button">去串门</button>
+        </div>
+        <div id="visit-actions" hidden>
+          <div class="row visit-actions" aria-label="串门互动">
+            <button type="button" data-motion="highFive">击掌</button>
+            <button type="button" data-motion="hug">抱抱</button>
+            <button type="button" data-motion="milkTea">一起喝奶茶</button>
+          </div>
+          <p id="visit-action-status" class="muted" role="status" hidden></p>
         </div>
         <div class="row friend-options">
           <label><input type="checkbox" id="quiet"> 免打扰</label>
