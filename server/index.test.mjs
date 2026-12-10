@@ -217,3 +217,67 @@ test('private binding, visits and durable delivery over HTTP', () => withServer(
   await request('/history', alice, { binding, before: Number.MAX_SAFE_INTEGER }, 409);
   assert.equal((await sync(alice)).binding, null);
 }));
+
+test('ordinary actions work for every pair; affection requires different characters and shared support', () => withServer(async ({
+  issue, pair, request, sync,
+}) => {
+  const { a, b, binding } = await pair((await issue()).code);
+  const aSession = id();
+  const bSession = id();
+  const actions = ['highFive', 'wave', 'milkTea', 'petCat', 'hug', 'snuggle'];
+  const ordinary = actions.slice(0, 4);
+  const presence = (token, session, character, supportedActions = actions) =>
+    request('/sync', token, { session, character, visitActions: true, supportedActions });
+  for (const [guest, host] of [['一二', '一二'], ['布布', '布布'], ['一二', '布布'], ['布布', '一二']]) {
+    await presence(a, aSession, guest);
+    await presence(b, bSession, host);
+    const visit = (await request('/visit', a, { binding })).visit;
+    const arrival = await request('/arrive', b, { binding, visit: visit.id });
+    assert.deepEqual(arrival.visit.availableActions, guest === host ? ordinary : actions);
+    assert.deepEqual((await presence(a, aSession, guest)).visit.availableActions, arrival.visit.availableActions);
+    if (guest === host) {
+      for (const motion of ['hug', 'snuggle']) {
+        await request('/play', a, { binding, visit: visit.id, motion }, 409);
+      }
+      assert.equal((await presence(b, bSession, host)).visit.interaction.motion, 'highFive');
+    }
+    await wait(arrival.visit.interaction.endsAt - arrival.serverTime + 25);
+    const cat = (await request('/play', b, { binding, visit: visit.id, motion: 'petCat' })).visit.interaction;
+    assert.equal(cat.motion, 'petCat');
+    assert.equal(cat.host, host);
+    assert.deepEqual((await presence(a, aSession, guest)).visit.interaction, cat);
+    await request('/return', a, { binding, visit: visit.id });
+  }
+
+  await presence(a, aSession, '一二');
+  await presence(b, bSession, '布布');
+  const visit = (await request('/visit', a, { binding })).visit;
+  const arrival = await request('/arrive', b, { binding, visit: visit.id });
+  await wait(arrival.visit.interaction.endsAt - arrival.serverTime + 25);
+  const snuggle = (await request('/play', a, { binding, visit: visit.id, motion: 'snuggle' })).visit.interaction;
+  assert.equal(snuggle.motion, 'snuggle');
+  const changed = await presence(b, bSession, '一二');
+  assert.equal(changed.visit.interaction, undefined, 'switching to the same character ends affection');
+  assert.deepEqual(changed.visit.availableActions, ordinary);
+  await request('/play', b, { binding, visit: visit.id, motion: 'hug' }, 409);
+  const wave = (await request('/play', b, { binding, visit: visit.id, motion: 'wave' })).visit.interaction;
+  assert.equal(wave.motion, 'wave');
+  await request('/return', a, { binding, visit: visit.id });
+
+  // Released clients advertised the original three actions with a boolean.
+  await sync(b, bSession, '布布');
+  const legacy = (await request('/visit', a, { binding })).visit;
+  const legacyArrival = await request('/arrive', b, { binding, visit: legacy.id });
+  assert.deepEqual(legacyArrival.visit.availableActions, ['highFive', 'milkTea', 'hug']);
+  for (const motion of ['wave', 'petCat', 'snuggle']) {
+    await request('/play', a, { binding, visit: legacy.id, motion }, 409);
+  }
+  await request('/sync', a, { session: aSession, character: '一二', visitActions: true, supportedActions: 'petCat' }, 400);
+  await request('/return', a, { binding, visit: legacy.id });
+  await presence(b, bSession, '布布', ['petCat']);
+  const limited = (await request('/visit', a, { binding })).visit;
+  const limitedArrival = (await request('/arrive', b, { binding, visit: limited.id })).visit;
+  assert.deepEqual(limitedArrival.availableActions, ['petCat']);
+  assert.equal(limitedArrival.interaction, undefined, 'automatic greetings respect shared support');
+  assert.equal((await request('/play', a, { binding, visit: limited.id, motion: 'petCat' })).visit.interaction.motion, 'petCat');
+}));

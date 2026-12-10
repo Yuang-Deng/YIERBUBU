@@ -274,7 +274,7 @@ function drawHead(
   ctx: CanvasRenderingContext2D, left: PawPose, right: PawPose | null,
   bothExtended: number, neckLift: number, character: Character, facing: Facing, rub: HeadRubMotion,
   sweat: SweatMotion | null, bodyPaths: readonly Path2D[] | undefined, gather = 0, align = 0,
-  deskIdle?: BearIdlePose | null, gazeOffset?: Point,
+  deskIdle?: BearIdlePose | null, gazeOffset?: Point, eyesOpen = 1,
 ): HeadRenderResult {
   const rightReach = right?.reach ?? 0;
   const rightTurn = rightReach * (right?.headTurn ?? 0);
@@ -422,6 +422,9 @@ function drawHead(
     } else if (boba) {
       drawBobaEye(ctx, 84.5, centered ? 109 : 108.5, boba.blink, boba.suck);
       drawBobaEye(ctx, 137.5, centered ? 109 : 109.5, boba.blink, boba.suck);
+    } else if (eyesOpen < 1) {
+      drawMorphEye(ctx, 84.5, centered ? 109 : 108.5, eyesOpen);
+      drawMorphEye(ctx, 137.5, centered ? 109 : 109.5, eyesOpen);
     } else {
       oval(ctx, 84.5, centered ? 109 : 108.5, centered ? 7 : 6.9, 7.2);
       oval(ctx, 137.5, centered ? 109 : 109.5, centered ? 7 : 7.1, 7.2);
@@ -758,6 +761,146 @@ export interface Workstation {
   pressDepths: ReadonlyMap<KeyPlacement, number>;
   mouse: MousePosition;
   devicesFacePet: boolean;
+}
+
+export interface CompanionPose {
+  partner: Character;
+  step: number;
+  raisePaw: number;
+  wave: number;
+  embrace: number;
+  turnBack: number;
+  eyesOpen: number;
+  gazeX: number;
+  headTilt: number;
+  headDip: number;
+  headOut: number;
+  busyPaws: boolean;
+  petPaw: boolean;
+}
+
+// The paw stays short in every pose. Contact is achieved by moving the bodies.
+const companionArmRest = [
+  [86, 149], [77, 150, 73, 155, 73, 163], [72, 172, 76, 179, 82, 178],
+  [89, 177, 91, 167, 90, 160],
+];
+const companionArmRaised = [
+  [86, 150], [76, 154, 67, 159, 60, 156], [52, 153, 51, 143, 57, 140],
+  [64, 137, 69, 150, 86, 143],
+];
+const companionArmHug = [
+  [86, 149], [77, 150, 70, 153, 65, 155], [57, 155, 56, 164, 63, 168],
+  [72, 173, 84, 167, 90, 159],
+];
+const companionBody = new Path2D(
+  'M 84 141 C 77 152 74 172 76 189 C 74 198 78 208 86 209 '
+  + 'Q 99 213 108 207 Q 120 211 133 207 Q 148 214 159 207 '
+  + 'C 167 202 166 194 164 187 C 164 169 160 153 155 142 Z',
+);
+
+function drawCompanionArm(ctx: CanvasRenderingContext2D, raised: number, hug: number, mirrored: boolean, wave = 0): Path2D {
+  const points = companionArmRest.map((segment, i) => segment.map((v, j) =>
+    mix(mix(v, companionArmRaised[i][j], raised), companionArmHug[i][j], hug)));
+  const edge = new Path2D(`M ${points[0].join(' ')} C ${points.slice(1).flat().join(' ')}`);
+  const arm = new Path2D(edge);
+  arm.closePath();
+  const transform = (mirrored ? rightPawMirror : new DOMMatrix()).translate(86, 149)
+    .rotate(wave).translate(-86, -149);
+  ctx.save();
+  ctx.transform(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f);
+  ctx.fill(arm);
+  ctx.stroke(edge);
+  ctx.restore();
+  const silhouette = new Path2D();
+  silhouette.addPath(arm, transform);
+  return silhouette;
+}
+
+function drawCompanionBackHead(ctx: CanvasRenderingContext2D, character: Character) {
+  if (character === '布布') {
+    drawBubuEar(ctx, 69, -0.32, 40);
+    drawBubuEar(ctx, 175, 0.32, 40);
+  } else {
+    ctx.fillStyle = ink;
+    oval(ctx, 69, 40, 15.6, 15.8, -0.32);
+    oval(ctx, 175, 40, 15.6, 15.8, 0.32);
+  }
+  ctx.fillStyle = colors[character].fur;
+  const head = character === '布布' ? bubuHead : sideHead;
+  ctx.fill(head.outline);
+  ctx.stroke(head.cheeks);
+}
+
+export function drawCompanion(ctx: CanvasRenderingContext2D, character: Character, pose: CompanionPose): void {
+  const left = posePaw(null, 0, false, 0, sceneToBear);
+  ctx.save();
+  applyBearStyle(ctx, bearToScene, character);
+  ctx.fill(companionBody);
+  ctx.stroke(companionBody);
+  const bodies = [companionBody];
+  for (const x of [96, 145]) {
+    ctx.fillStyle = character === '一二' ? ink : colors[character].fur;
+    const step = pose.step * (x < 120 ? 1 : -1);
+    oval(ctx, x, 207 - Math.max(0, step) * 4, 10.5, 7.5, (x < 120 ? -0.2 : 0.2) + step * 0.12);
+    ctx.stroke();
+  }
+  const back = pose.turnBack > 0.5;
+  if (back) {
+    ctx.fillStyle = colors[character].fur;
+    oval(ctx, 134, 191, 7.5, 7.5);
+    ctx.stroke();
+  }
+  ctx.fillStyle = colors[character].fur;
+  if (!pose.busyPaws) {
+    bodies.push(drawCompanionArm(ctx, 0, 0, true));
+    if (!pose.petPaw) bodies.push(drawCompanionArm(ctx, pose.raisePaw, pose.embrace, false, pose.wave));
+  }
+  if (character === '一二' && !back) {
+    ctx.fillStyle = ink;
+    ctx.fill(collar);
+  }
+  if (back) {
+    // Only the partner's paw tip is visible around the near side of the back.
+    ctx.fillStyle = colors[pose.partner].fur;
+    const wrap = new Path2D('M 76 162 C 83 161 89 164 95 166 C 103 168 102 177 95 178 C 86 179 79 175 75 173');
+    ctx.fill(wrap);
+    ctx.stroke(wrap);
+  }
+  const headTilt = new DOMMatrix().translate(120 + pose.headOut, 150 + pose.headDip)
+    .scale(1 - Math.sin(pose.turnBack * Math.PI) * 0.15, 1).rotate(pose.headTilt).translate(-120, -150);
+  ctx.save();
+  ctx.transform(headTilt.a, headTilt.b, headTilt.c, headTilt.d, headTilt.e, headTilt.f);
+  if (back) drawCompanionBackHead(ctx, character);
+  else {
+    const headBodies = bodies.map(body => {
+      const path = new Path2D();
+      path.addPath(body, headTilt.inverse());
+      return path;
+    });
+    drawHead(ctx, left, null, 0, 0, character, 'left', { x: 0, y: 0, amount: 0 }, null,
+      headBodies, 0, 0, null, { x: pose.gazeX, y: pose.headDip * 0.35 }, pose.eyesOpen);
+  }
+  ctx.restore();
+  if (pose.raisePaw > 0) {
+    ctx.fillStyle = colors[character].fur;
+    drawCompanionArm(ctx, pose.raisePaw, 0, false, pose.wave);
+  }
+  ctx.restore();
+}
+
+// Foreground paw for the tabletop cat; the root stays at the shoulder under the cheek.
+export function drawCompanionCatPaw(ctx: CanvasRenderingContext2D, character: Character, amount: number, stroke: number): void {
+  const target = [
+    [85, 151], [78, 156, 70, 164, 66 + stroke, 172],
+    [57 + stroke, 172, 56 + stroke, 180, 63 + stroke, 183], [72, 186, 85, 175, 91, 160],
+  ];
+  const points = companionArmRest.map((segment, i) => segment.map((value, j) => mix(value, target[i][j], amount)));
+  const edge = new Path2D(`M ${points[0].join(' ')} C ${points.slice(1).flat().join(' ')}`);
+  ctx.save();
+  applyBearStyle(ctx, bearToScene, character);
+  ctx.fill(edge);
+  ctx.stroke(edge);
+  ctx.restore();
 }
 
 export function drawWorkstation(

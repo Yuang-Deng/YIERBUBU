@@ -46,7 +46,9 @@ const claimAttempts = new Map();
 let claimWindow = { until: 0, count: 0 };
 const waiting = new Set();
 const gifts = new Set(['heart', 'flowers', 'tea']);
-const playDuration = new Map([['highFive', 2150], ['hug', 2500], ['milkTea', 3950]]);
+const playDuration = new Map([['highFive', 2600], ['wave', 2800], ['milkTea', 4200],
+  ['petCat', 4600], ['hug', 3600], ['snuggle', 3400]]);
+const legacyActions = ['highFive', 'hug', 'milkTea'];
 const onlineMs = 18_000;
 const pendingMs = 10_000;
 const epoch = bytes(12);
@@ -198,8 +200,17 @@ function visitFor(pair, now) {
   return visit ?? null;
 }
 
+function availableActions(visit) {
+  const guest = presence.get(visit.from);
+  const host = presence.get(visit.to);
+  if (!guest?.visitActions || !host?.visitActions) return [];
+  return [...playDuration.keys()].filter(motion => guest.supportedActions.includes(motion)
+    && host.supportedActions.includes(motion)
+    && (visit.character !== host.character || (motion !== 'hug' && motion !== 'snuggle')));
+}
+
 function canPlay(visit) {
-  return presence.get(visit.from)?.visitActions && presence.get(visit.to)?.visitActions;
+  return availableActions(visit).length > 0;
 }
 
 function startInteraction(visit, motion, startsAt) {
@@ -242,7 +253,7 @@ function snapshot(device, now) {
   result.peer = { name: peer.name, quiet: !!peer.quiet, online: presence.has(other) };
   const visit = visitFor(pair, now);
   if (visit) result.visit = {
-    ...visit, canPlay: !!canPlay(visit),
+    ...visit, canPlay: canPlay(visit), availableActions: availableActions(visit),
     interaction: visit.interaction?.endsAt > now ? visit.interaction : undefined,
   };
   result.unread = db.prepare('SELECT count(*) AS total FROM messages WHERE pair = ? AND sender <> ? AND id > ?')
@@ -330,11 +341,23 @@ const server = createServer(async (req, res) => {
       if (!pair && !pendingFor(id, now)) return send(200, snapshot(device, now));
       const previous = presence.get(id);
       const visitActions = body.visitActions === true;
-      presence.set(id, { until: now + onlineMs, session: body.session, character: body.character, visitActions });
+      if (body.supportedActions !== undefined) {
+        check(Array.isArray(body.supportedActions) && body.supportedActions.length <= 32
+          && body.supportedActions.every(action => typeof action === 'string' && action.length <= 40), '互动能力无效');
+      }
+      const supportedActions = body.supportedActions ?? legacyActions;
+      presence.set(id, { until: now + onlineMs, session: body.session, character: body.character,
+        visitActions, supportedActions });
       if (previous?.session !== body.session) {
         if (pair) visits.delete(pair.id);
         notify();
-      } else if (previous.visitActions !== visitActions) notify();
+      } else if (previous.visitActions !== visitActions || previous.character !== body.character
+        || JSON.stringify(previous.supportedActions) !== JSON.stringify(supportedActions)) {
+        // A host switching character must not leave a now-ineligible embrace playing.
+        const visit = pair && visits.get(pair.id);
+        if (visit?.interaction && !availableActions(visit).includes(visit.interaction.motion)) delete visit.interaction;
+        notify();
+      }
       if (body.epoch === epoch && body.revision === revision) await waitForChange(res);
       const current = db.prepare('SELECT id, name, quiet FROM devices WHERE id = ?').get(id);
       return send(200, snapshot(current, Date.now()));
@@ -388,12 +411,13 @@ const server = createServer(async (req, res) => {
             check(visit?.to === id && visit.id === body.visit && visit.phase === 'pending' && !device.quiet,
               '串门请求已结束', 409);
             visit.phase = 'visiting';
-            if (canPlay(visit)) startInteraction(visit, 'highFive', now + 850);
+            if (availableActions(visit).includes('highFive')) startInteraction(visit, 'highFive', now + 850);
             break;
           case '/play':
             check(visit?.phase === 'visiting' && visit.id === body.visit, '串门已经结束', 409);
             check(canPlay(visit), '双方都需要更新桌宠才能一起玩', 409);
             check(playDuration.has(body.motion), '互动动作无效');
+            check(availableActions(visit).includes(body.motion), '当前角色组合或客户端不支持这个互动', 409);
             check(!visit.interaction || visit.interaction.endsAt <= now, '等当前动作结束再玩吧', 409);
             startInteraction(visit, body.motion, now + 230);
             break;

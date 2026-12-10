@@ -150,7 +150,12 @@ function render(next: FriendView) {
       : visit.interaction ? `正在${visitActions[visit.interaction.motion]}` : '';
     text('visit-action-status', feedback);
     show('visit-action-status', !!feedback);
-    for (const item of actionButtons) item.disabled = !active || !visit.canPlay || !!visit.interaction;
+    // Older services do not report the pair's characters, so only offer ordinary legacy actions.
+    const available = visit.availableActions ?? ['highFive', 'milkTea'];
+    for (const item of actionButtons) {
+      item.hidden = !available.includes(item.dataset.motion as VisitMotion);
+      item.disabled = !active || !visit.canPlay || !!visit.interaction;
+    }
   }
   text('chat-tab', state.unread ? `聊天（${state.unread}）` : '聊天');
   setTab(shop);

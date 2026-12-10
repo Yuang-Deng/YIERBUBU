@@ -1,5 +1,5 @@
 import type { Character } from './bearScene';
-import { requestId } from './friendTypes';
+import { requestId, visitActions } from './friendTypes';
 import type { FriendRequest, FriendView, HistoryPage, Message, Snapshot } from './friendTypes';
 
 const storageKey = 'yierbubu-friend-device';
@@ -120,7 +120,7 @@ export class FriendClient {
         try {
           const revision = this.view.snapshot?.revision;
           const next = await post<Snapshot>(device.url, '/sync', {
-            character: this.character(), session: this.session, visitActions: true, ...(revision === undefined ? {} : { revision, epoch: this.view.snapshot?.epoch }),
+            character: this.character(), session: this.session, visitActions: true, supportedActions: Object.keys(visitActions), ...(revision === undefined ? {} : { revision, epoch: this.view.snapshot?.epoch }),
           }, device.token, controller.signal);
           if (controller.signal.aborted) return;
           if (this.view.connection !== 'online') this.view.error = '';
