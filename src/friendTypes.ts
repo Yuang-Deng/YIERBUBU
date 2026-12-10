@@ -9,8 +9,11 @@ export type Gift = keyof typeof gifts;
 
 export const visitActions = {
   highFive: '击掌',
+  wave: '打招呼',
+  milkTea: '一起喝茶',
+  petCat: '一起摸猫',
   hug: '抱抱',
-  milkTea: '一起喝奶茶',
+  snuggle: '贴贴',
 } as const;
 export type VisitMotion = keyof typeof visitActions;
 
@@ -29,6 +32,7 @@ export interface Visit {
   character: Character;
   phase: 'pending' | 'visiting';
   canPlay?: boolean;
+  availableActions?: VisitMotion[];
   interaction?: VisitInteraction;
 }
 

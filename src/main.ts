@@ -10,7 +10,7 @@ import {
   isLateNight, shortIdleCooldownMs, teaDurationMs, shortIdleMaxMs, shortIdleMinMs, shortIdleTriggerChance, type DeskIdlePose,
   type IdleKind,
 } from './idleActions';
-import { characterSwitchMs, drawCharacterSwitch, drawGuest, switchSpritesReady } from './characterSwitch';
+import { characterSwitchMs, drawCharacterSwitch, switchSpritesReady } from './characterSwitch';
 import { drawEntrance, entranceMs } from './entrance';
 import { drawExit, exitMs, redrawWhenExitLoads } from './exit';
 import { drawStretchFrame } from './stretch';
@@ -26,7 +26,7 @@ import {
 import { tauri, type PetPreferences, type PetSettings } from './desktopApi';
 import { startFriends } from './friendBridge';
 import { gifts, visitActions, type Gift, type Visit, type VisitInteraction } from './friendTypes';
-import { drawVisitInteraction } from './visitScene';
+import { drawVisitScene, visitTransitionMs } from './visitScene';
 
 const contactProgress = 0.75;
 const minTapProgress = 0.94;
@@ -326,6 +326,24 @@ async function startBearScene(
     return play !== null && now >= play.start && now < play.end;
   }
 
+  function inVisitScene(): boolean {
+    return away || visitor !== null || playing();
+  }
+
+  function clearSoloPose(): void {
+    activeIdle = null;
+    idleExit = null;
+    pendingSleep = false;
+    sweat = null;
+    stopHeadRub();
+    stopCheekPinch(true);
+    finishKeyTap(false);
+    resetInput();
+    clearKeyProjections();
+    status.textContent = '';
+    updateIdleScene();
+  }
+
   function syncInteraction(visit: Visit | null, serverTime: number | undefined): void {
     const motion = visit?.interaction;
     if (motion?.id === play?.motion.id) return;
@@ -343,12 +361,7 @@ async function startBearScene(
       const begin = () => {
         if (!playing()) return;
         if (away) departureStartedAt = -Infinity;
-        activeIdle = null;
-        idleExit = null;
-        pendingSleep = false;
-        resetInput();
-        clearKeyProjections();
-        updateIdleScene();
+        clearSoloPose();
         updateSceneLabel();
         scheduleMotion();
       };
@@ -361,6 +374,7 @@ async function startBearScene(
   }
 
   function finishInteraction(): void {
+    if (play && performance.now() >= play.end) play = null;
     lastActivityAt = performance.now();
     updateSceneLabel();
     updateIdleScene();
@@ -369,17 +383,12 @@ async function startBearScene(
 
   function friendAnimating(now: number): boolean {
     return !reducedMotion.matches && (playing(now) || (away && now - departureStartedAt < exitMs)
-      || (visitor !== null && now - visitor.time < (visitor.leaving ? 720 : 1720))
+      || visitor !== null
       || (notification !== null && now - notification.time < 2100));
   }
 
   function drawFriendFeedback(now: number): void {
     if (away || playing(now) || exitStartedAt !== null) return;
-    if (visitor) {
-      const elapsed = now - visitor.time;
-      if (visitor.leaving && (elapsed >= 720 || reducedMotion.matches)) visitor = null;
-      else drawGuest(ctx, visitor.visit.character, elapsed, visitor.leaving, reducedMotion.matches);
-    }
     if (!notification) return;
     const elapsed = now - notification.time;
     if (elapsed >= 2100) { notification = null; return; }
@@ -511,7 +520,7 @@ async function startBearScene(
     window.clearTimeout(idleTimer);
     idleTimer = undefined;
     idleTimerAt = Infinity;
-    if (document.hidden || away || playing() || entranceStartedAt !== null || exitStartedAt !== null) return;
+    if (document.hidden || inVisitScene() || entranceStartedAt !== null || exitStartedAt !== null) return;
 
     if (!activeIdle) {
       if (pendingSleep || idleExit) return;
@@ -623,14 +632,28 @@ async function startBearScene(
 
   function drawFrame(): void {
     const now = performance.now();
+    if (visitor?.leaving && (reducedMotion.matches || now - visitor.time >= visitTransitionMs)) {
+      visitor = null;
+      lastActivityAt = now;
+      updateSceneLabel();
+      scheduleIdleTick(now);
+    }
     if (frameBuffer) ctx.reset?.();
     ctx.setTransform(canvas.width / scene.width, 0, 0, canvas.height / scene.height, 0, 0);
     ctx.clearRect(0, 0, scene.width, scene.height);
     if (exitStartedAt === null && play && playing(now)) {
       headHitArea = null;
       fishingFrameVisible = false;
-      drawVisitInteraction(ctx, workstation, play.motion.motion, play.guest, play.motion.host,
-        (now - play.start) / (play.end - play.start), reducedMotion.matches);
+      drawVisitScene(ctx, play.guest, play.motion.host, visitTransitionMs, false,
+        reducedMotion.matches, { kind: play.motion.motion, progress: (now - play.start) / (play.end - play.start) });
+      return;
+    }
+    if (visitor && exitStartedAt === null) {
+      headHitArea = null;
+      fishingFrameVisible = false;
+      character = selectedCharacter;
+      drawVisitScene(ctx, visitor.visit.character, character, now - visitor.time,
+        visitor.leaving, reducedMotion.matches);
       return;
     }
     if (away && exitStartedAt === null) {
@@ -737,6 +760,9 @@ async function startBearScene(
       : cheekPinchGesture ? `${character}正在被捏脸`
       : activeIdle === null ? `${character}坐在键盘和鼠标前` : `${character}${idleDescriptions[activeIdle.kind]}`;
     canvas.setAttribute('aria-label', label);
+    if (petWindow) canvas.title = inVisitScene()
+      ? '拖动双人场景移动桌宠，右键打开好友面板互动'
+      : '按住头顶揉一揉，按住左脸颊捏一捏，拖动身体或键盘移动桌宠，右键打开桌宠菜单';
   }
 
   // 出场动画只在这里结束：播完、切换角色、窗口隐藏或开启「减少动态效果」时。
@@ -779,7 +805,7 @@ async function startBearScene(
     window.clearTimeout(idleTimer);
     idleTimer = undefined;
     idleTimerAt = Infinity;
-    if (document.hidden || away || playing() || entranceStartedAt !== null || exitStartedAt !== null) return;
+    if (document.hidden || inVisitScene() || entranceStartedAt !== null || exitStartedAt !== null) return;
 
     const now = performance.now();
     if (activeIdle === null) {
@@ -809,7 +835,7 @@ async function startBearScene(
   }
 
   function recordActivity(): void {
-    if (inputEnabled && !away && !playing()) wakeFromIdle();
+    if (inputEnabled && !inVisitScene()) wakeFromIdle();
   }
 
   function wakeFromIdle(): void {
@@ -1037,7 +1063,7 @@ async function startBearScene(
   }
 
   window.addEventListener('keydown', (event) => {
-    if (!inputEnabled || away || playing() || exitStartedAt !== null) return;
+    if (!inputEnabled || inVisitScene() || exitStartedAt !== null) return;
     recordActivity();
     if (event.target instanceof Element && header.contains(event.target)
       && (event.code === 'Space' || event.code === 'Enter' || event.code.startsWith('Arrow'))) return;
@@ -1048,7 +1074,7 @@ async function startBearScene(
   });
 
   window.addEventListener('keyup', (event) => {
-    if (!inputEnabled || away || playing() || exitStartedAt !== null) return;
+    if (!inputEnabled || inVisitScene() || exitStartedAt !== null) return;
     recordActivity();
     const source = `key:${event.code}`;
     if (!inputs.has(source)) return;
@@ -1080,7 +1106,7 @@ async function startBearScene(
   }
 
   window.addEventListener('pointermove', (event) => {
-    if (event.pointerType !== 'mouse' || !inputEnabled || away || playing()) return;
+    if (event.pointerType !== 'mouse' || !inputEnabled || inVisitScene()) return;
     recordActivity();
     if (cheekPinchGesture?.pointerId === event.pointerId) {
       if ((event.buttons & 1) === 0) {
@@ -1218,8 +1244,8 @@ async function startBearScene(
   if (!petWindow) canvas.addEventListener('pointerleave', () => canvas.classList.remove('head-rub-hover'));
 
   canvas.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith('Mac')) || away || playing() || exitStartedAt !== null) return;
-    if (!inputEnabled) {
+    if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith('Mac')) || away || exitStartedAt !== null) return;
+    if (!inputEnabled || inVisitScene()) {
       if (event.isPrimary) void petWindow?.startDragging();
       return;
     }
@@ -1326,7 +1352,7 @@ async function startBearScene(
     });
     void petWindow.listen<PetAction>('pet-input', ({ payload }) => {
       if (payload.kind === 'reset') nativeMouse = false;
-      if (!inputEnabled || away || playing() || document.hidden || exitStartedAt !== null) return;
+      if (!inputEnabled || inVisitScene() || document.hidden || exitStartedAt !== null) return;
       if (payload.kind !== 'reset') recordActivity();
       if (payload.kind === 'mouse') {
         nativeMouse = true;
@@ -1386,9 +1412,7 @@ async function startBearScene(
         departureStartedAt = now;
         characterSwitch = null;
         character = selectedCharacter;
-        resetInput();
-        clearKeyProjections();
-        updateIdleScene();
+        clearSoloPose();
       } else {
         character = selectedCharacter;
         entranceStartedAt = reducedMotion.matches || document.hidden ? null : now;
@@ -1403,7 +1427,7 @@ async function startBearScene(
       endEntrance();
       characterSwitch = null;
       character = selectedCharacter;
-      wakeFromIdle();
+      clearSoloPose();
       updateSceneLabel();
       scheduleMotion();
     } else if (!visiting && visitor && !visitor.leaving) {
@@ -1411,6 +1435,7 @@ async function startBearScene(
       updateSceneLabel();
       scheduleMotion();
     }
+    if (visiting && visitor && !visitor.leaving) visitor.visit = visiting;
     syncInteraction(visit, serverTime);
     if (incoming) {
       const gift = incoming.kind === 'gift' ? gifts[incoming.body as Gift] : undefined;

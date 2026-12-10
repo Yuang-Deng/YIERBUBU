@@ -7,7 +7,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v0.4.0-f28ba6?style=flat-square" alt="Version v0.4.0" />
+    <img src="https://img.shields.io/badge/Version-v0.5.0-f28ba6?style=flat-square" alt="Version v0.5.0" />
     <img src="https://img.shields.io/badge/Tauri-v2%20%2B%20Rust-c98660?style=flat-square&logo=tauri&logoColor=fff" alt="Tauri v2 + Rust" />
     <img src="https://img.shields.io/badge/Frontend-TypeScript%20%2B%20Canvas%202D-583a2e?style=flat-square&logo=typescript&logoColor=fff" alt="TypeScript + Canvas 2D" />
     <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%2010%2F11%20%7C%20Ubuntu%20Xorg%20%7C%20Web%20%E9%A2%84%E8%A7%88-818cf8?style=flat-square" alt="Platform macOS, Windows, Ubuntu Xorg & Web" />
@@ -251,7 +251,9 @@ sudo apt install ./src-tauri/target/release/bundle/deb/*.deb
 
 从桌宠右键菜单或托盘打开「设置」，下滑到「好友」。两台设备分别填写昵称、同一个 HTTPS 地址和管理员发的**同一个配对码**。服务地址已预填，可直接使用或自行修改。两边都确认对方昵称后才绑定。任一方都能取消未完成的配对，取消或过期后原码作废。配对成功后，右键菜单和托盘才会出现「好友」和串门入口。正常重启后会恢复已保存的连接。
 
-好友在线且未开启免打扰时，可以去串门。到访时自动击掌，串门期间双方都可以手动发起「击掌」「抱抱」和「一起喝奶茶」。好友离线时，文字和礼物在对方下次连接后补收。
+好友在线且未开启免打扰时，可以去串门。到访时自动击掌，双方可以发起「击掌」「打招呼」「一起喝茶」「一起摸猫」；一二和布布搭配时，还可以「抱抱」「贴贴」，同角色组合仅开放普通互动。双方需要更新到最新版本才能使用全部新动作。
+
+串门时两只桌宠一起坐在摆有两杯茶和小猫的桌边；抱抱、贴贴、击掌和打招呼时会移开桌子，展示全身动作。串门期间暂停单人待机表演。好友离线时，文字和礼物在对方下次连接后补收。
 
 任一方可以在「设置 → 好友」解除绑定，即使好友离线也能操作。确认解除会结束串门并删除双方该好友关系下的聊天和赠礼记录。想再次配对，就使用新码。
 
