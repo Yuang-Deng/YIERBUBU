@@ -21,6 +21,7 @@ export interface VisitInteraction {
   id: string;
   motion: VisitMotion;
   host: Character;
+  arrivalGreeting?: boolean;
   startsAt: number;
   endsAt: number;
 }
@@ -31,6 +32,9 @@ export interface Visit {
   to: string;
   character: Character;
   phase: 'pending' | 'visiting';
+  host?: Character;
+  departedAt?: number;
+  arrivedAt?: number;
   canPlay?: boolean;
   availableActions?: VisitMotion[];
   interaction?: VisitInteraction;

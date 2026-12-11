@@ -152,6 +152,8 @@ pub struct Desktop {
     tray_items: OnceLock<TrayItems>,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     friend_menu: Mutex<FriendMenu>,
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    visit_popup: Mutex<Option<Menu<tauri::Wry>>>,
     #[cfg(target_os = "linux")]
     context_menu: OnceLock<tauri::menu::Menu<tauri::Wry>>,
 }
@@ -477,6 +479,8 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         tray_items: OnceLock::new(),
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         friend_menu: Mutex::new(FriendMenu::Hidden),
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        visit_popup: Mutex::new(None),
         #[cfg(target_os = "linux")]
         context_menu: OnceLock::new(),
     });
@@ -846,6 +850,16 @@ pub fn set_friend_menu(window: WebviewWindow, mode: FriendMenu) -> Result<(), St
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn handle_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
+    if let Some(choice) = event.id().as_ref().strip_prefix("visit/") {
+        if let Some((visit, action)) = choice.split_once('/') {
+            if let Some(main) = app.get_webview_window("main") {
+                if let Err(error) = main.emit("visit-menu-choice", (visit, action)) {
+                    eprintln!("发送串门菜单动作失败: {error}");
+                }
+            }
+        }
+        return;
+    }
     let desktop = app.state::<Desktop>();
     let action = match event.id().as_ref() {
         "settings" => MenuAction::Settings,
@@ -988,6 +1002,41 @@ pub fn run_menu_action(app: &AppHandle, action: MenuAction) -> Result<(), String
         Ok(())
     };
     apply().map_err(|e| e.to_string())
+}
+
+#[derive(Deserialize)]
+pub struct VisitMenuItem {
+    action: String,
+    label: String,
+    enabled: bool,
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[tauri::command]
+pub fn open_visit_menu(
+    window: WebviewWindow,
+    x: f64,
+    y: f64,
+    visit: String,
+    items: Vec<VisitMenuItem>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("请从桌宠打开菜单".into());
+    }
+    let show = || -> tauri::Result<()> {
+        let menu = Menu::new(&window)?;
+        for (index, item) in items.iter().enumerate() {
+            if index > 0 && item.action == "return" {
+                menu.append(&tauri::menu::PredefinedMenuItem::separator(&window)?)?;
+            }
+            let id = format!("visit/{visit}/{}", item.action);
+            menu.append(&MenuItem::with_id(&window, id, &item.label, item.enabled, None::<&str>)?)?;
+        }
+        // On GTK the popup can outlive this command. Keep its menu items until the next opening.
+        *window.state::<Desktop>().visit_popup.lock().unwrap() = Some(menu.clone());
+        window.popup_menu_at(&menu, tauri::LogicalPosition::new(x, y))
+    };
+    show().map_err(|error| error.to_string())
 }
 
 #[cfg(any(windows, target_os = "macos"))]

@@ -130,6 +130,35 @@ function upright(ctx: CanvasRenderingContext2D, character: Character, x: number,
   });
 }
 
+export function drawVisitGreeting(ctx: CanvasRenderingContext2D, character: Character,
+  pose: 'stand' | 'wave' | 'ready' | 'clap'): void {
+  if (!switchSpritesReady()) return;
+  ctx.save();
+  ctx.scale(1.19, 1.19);
+  ctx.translate(-101, -228);
+  if (pose === 'wave' || pose === 'clap') {
+    // Keep the far paw. The near paw is articulated separately from the same shoulder.
+    const visible = new Path2D();
+    visible.rect(0, 0, 240, 240);
+    visible.moveTo(146, 163); visible.lineTo(177, 163); visible.lineTo(177, 195);
+    visible.lineTo(147, 195); visible.quadraticCurveTo(146, 180, 142, 173); visible.closePath();
+    ctx.clip(visible, 'evenodd');
+  }
+  paint(ctx, jumpFrame[character] + (pose === 'ready' ? 1 : 0),
+    { x: 0, y: 0, pivotX: 0, pivotY: 0, scale: 1, alpha: 1 });
+  ctx.restore();
+}
+
+// Walking cels are also used when crossing a friend's doorway.
+export function drawWalkingPet(ctx: CanvasRenderingContext2D, character: Character, x: number, ground: number,
+  scale: number, right: boolean, strides: number): void {
+  if (!switchSpritesReady()) return;
+  const bubu = character === '布布';
+  const frame = (bubu ? bubuWalkFrame : yierApproachFrame) + Math.floor(strides) % 12;
+  paint(ctx, frame, { x, y: ground, scale, alpha: 1, pivotX: 121, pivotY: bubu ? 222 : stepFeet[0],
+    mirror: right === bubu });
+}
+
 function retreatAt(time: number) {
   return fishingChairMotion(Math.min(time, retreatDuration) / fishingEnterMs);
 }

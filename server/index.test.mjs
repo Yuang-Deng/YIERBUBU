@@ -170,6 +170,7 @@ test('private binding, visits and durable delivery over HTTP', () => withServer(
   assert.equal(arrived.visit.phase, 'visiting');
   const greeting = arrived.visit.interaction;
   assert.equal(greeting.motion, 'highFive');
+  assert.equal(greeting.arrivalGreeting, true);
   assert.equal(greeting.host, '布布');
   assert.ok(greeting.startsAt > arrived.serverTime);
   assert.deepEqual((await sync(alice, aSession)).visit.interaction, greeting);
@@ -180,6 +181,7 @@ test('private binding, visits and durable delivery over HTTP', () => withServer(
   await request('/play', bob, { binding, visit: visit.id, motion: 'invalid' }, 400);
   const hug = (await request('/play', alice, { binding, visit: visit.id, motion: 'hug' })).visit.interaction;
   assert.equal(hug.motion, 'hug');
+  assert.equal(hug.arrivalGreeting, false);
   assert.deepEqual((await sync(bob, bSession, '布布')).visit.interaction, hug);
   await request('/play', bob, { binding, visit: visit.id, motion: 'milkTea' }, 409);
   assert.equal((await request('/return', bob, { binding, visit: visit.id })).visit, null);
@@ -233,6 +235,9 @@ test('ordinary actions work for every pair; affection requires different charact
     await presence(b, bSession, host);
     const visit = (await request('/visit', a, { binding })).visit;
     const arrival = await request('/arrive', b, { binding, visit: visit.id });
+    assert.equal(arrival.visit.host, host);
+    assert.equal(arrival.visit.character, guest);
+    assert.ok(arrival.visit.arrivedAt >= visit.departedAt);
     assert.deepEqual(arrival.visit.availableActions, guest === host ? ordinary : actions);
     assert.deepEqual((await presence(a, aSession, guest)).visit.availableActions, arrival.visit.availableActions);
     if (guest === host) {
@@ -242,6 +247,7 @@ test('ordinary actions work for every pair; affection requires different charact
       assert.equal((await presence(b, bSession, host)).visit.interaction.motion, 'highFive');
     }
     await wait(arrival.visit.interaction.endsAt - arrival.serverTime + 25);
+    assert.equal((await presence(a, aSession, guest)).visit.host, host);
     const cat = (await request('/play', b, { binding, visit: visit.id, motion: 'petCat' })).visit.interaction;
     assert.equal(cat.motion, 'petCat');
     assert.equal(cat.host, host);

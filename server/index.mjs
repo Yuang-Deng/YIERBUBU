@@ -213,10 +213,10 @@ function canPlay(visit) {
   return availableActions(visit).length > 0;
 }
 
-function startInteraction(visit, motion, startsAt) {
+function startInteraction(visit, motion, startsAt, arrivalGreeting = false) {
   visit.interaction = {
     id: bytes(12), motion, host: presence.get(visit.to).character,
-    startsAt, endsAt: startsAt + playDuration.get(motion),
+    startsAt, endsAt: startsAt + playDuration.get(motion), arrivalGreeting,
   };
 }
 
@@ -253,7 +253,7 @@ function snapshot(device, now) {
   result.peer = { name: peer.name, quiet: !!peer.quiet, online: presence.has(other) };
   const visit = visitFor(pair, now);
   if (visit) result.visit = {
-    ...visit, canPlay: canPlay(visit), availableActions: availableActions(visit),
+    ...visit, host: presence.get(visit.to)?.character, canPlay: canPlay(visit), availableActions: availableActions(visit),
     interaction: visit.interaction?.endsAt > now ? visit.interaction : undefined,
   };
   result.unread = db.prepare('SELECT count(*) AS total FROM messages WHERE pair = ? AND sender <> ? AND id > ?')
@@ -404,14 +404,15 @@ const server = createServer(async (req, res) => {
             check(pet && presence.has(other), '好友暂时离线', 409);
             check(!db.prepare('SELECT quiet FROM devices WHERE id = ?').get(other).quiet, '好友正在免打扰', 409);
             visits.set(pair.id, { id: bytes(12), from: id, to: other, character: pet.character,
-              phase: 'pending', expires: now + pendingMs });
+              phase: 'pending', departedAt: now, expires: now + pendingMs });
             break;
           }
           case '/arrive':
             check(visit?.to === id && visit.id === body.visit && visit.phase === 'pending' && !device.quiet,
               '串门请求已结束', 409);
             visit.phase = 'visiting';
-            if (availableActions(visit).includes('highFive')) startInteraction(visit, 'highFive', now + 850);
+            visit.arrivedAt = now;
+            if (availableActions(visit).includes('highFive')) startInteraction(visit, 'highFive', now + 2300, true);
             break;
           case '/play':
             check(visit?.phase === 'visiting' && visit.id === body.visit, '串门已经结束', 409);

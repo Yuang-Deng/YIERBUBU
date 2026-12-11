@@ -1,19 +1,12 @@
-import {
-  bearToScene, colors, drawCompanion, drawCompanionCatPaw, ink,
-  type Character, type CompanionPose,
-} from './bearScene';
-import { clamp, mix, oval, smoothStep } from './drawUtils';
+import { bearToScene, drawWorkstation, ink, type Character, type Workstation } from './bearScene';
+import { bell, clamp, mix, oval, plateau } from './drawUtils';
 import type { VisitMotion } from './friendTypes';
+import { beat, drawDoor, drawSoloAtDesk, visitTransitionMs } from './visitTravel';
+import { drawForepaw, drawVisitPet, type VisitCel } from './visitArt';
+import { drawHighFiveSprite, drawWalkingPet } from './characterSwitch';
 
-export const visitTransitionMs = 720;
-const anchor = bearToScene.transformPoint({ x: 120, y: 150 });
-const seatY = 319;
-const seatScale = 0.70;
-const guestX = 185;
-const hostX = 415;
-const ease = (t: number, from: number, to: number) => smoothStep((t - from) / (to - from));
-const pulse = (t: number, start: number, rise: number, fall: number, stop: number) =>
-  ease(t, start, rise) * (1 - ease(t, fall, stop));
+const seatX = [184, 416];
+const floor = 412;
 
 function drawDesk(ctx: CanvasRenderingContext2D) {
   ctx.strokeStyle = ink;
@@ -46,7 +39,7 @@ function drawDesk(ctx: CanvasRenderingContext2D) {
   ctx.stroke();
 }
 
-function drawCup(ctx: CanvasRenderingContext2D, x: number, y: number, tint: string, lift: number, character: Character) {
+function drawCup(ctx: CanvasRenderingContext2D, x: number, y: number, tint: string) {
   ctx.save();
   ctx.translate(x, y);
   ctx.lineWidth = 3;
@@ -64,29 +57,27 @@ function drawCup(ctx: CanvasRenderingContext2D, x: number, y: number, tint: stri
   ctx.stroke();
   ctx.fillStyle = '#b7864e';
   oval(ctx, 0, 1, 19, 3.4);
-  if (lift > 0) {
-    ctx.fillStyle = colors[character].fur;
-    for (const side of [-1, 1]) {
-      oval(ctx, side * 22, 16, 9, 11, side * 0.28);
-      ctx.stroke();
-    }
-  }
   ctx.restore();
 }
 
-function drawCat(ctx: CanvasRenderingContext2D, time: number, petted: number, reduced: boolean) {
+function drawCat(ctx: CanvasRenderingContext2D, time: number, petted: number, reduced: boolean, x: number, turn: number) {
   const breathe = reduced ? 0 : Math.sin(time / 900) * 0.8;
   const arch = petted * (3 + Math.sin(time / 250) * 1.2);
   ctx.save();
   ctx.fillStyle = '#dfbda0';
-  oval(ctx, 303, 394, 64, 8);
-  ctx.translate(0, breathe - arch);
+  oval(ctx, 303 + x, 394, 58, 5);
+  ctx.translate(x, breathe - arch);
+  // The cat turns its face towards the second hand while its feet stay on the tabletop.
+
   ctx.strokeStyle = ink;
   ctx.lineWidth = 3.2;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   // The curled tail sits behind the little loaf-shaped body.
-  const tail = new Path2D(`M 333 380 C 360 381 362 ${363 - petted * 16} 350 ${359 - petted * 16}`);
+  const reach = 1 - 2 * turn;
+  const root = 304 + 29 * reach;
+  const flick = reduced ? 0 : bell(time % 11800, 7300, 8500, 9900) * Math.sin((time % 11800 - 7300) / 535);
+  const tail = new Path2D(`M ${root} 380 C ${root + 26 * reach} 381 ${root + (34 + flick * 8) * reach} ${362 - petted * 17} ${root + (20 + flick * 12) * reach} ${358 - petted * 18 - flick * 7}`);
   ctx.lineWidth = 12;
   ctx.stroke(tail);
   ctx.strokeStyle = '#e7b47d';
@@ -95,8 +86,13 @@ function drawCat(ctx: CanvasRenderingContext2D, time: number, petted: number, re
   ctx.strokeStyle = ink;
   ctx.lineWidth = 3.2;
   ctx.fillStyle = '#f2cb99';
-  oval(ctx, 311, 373, 38, 20 + arch * 0.4);
+  oval(ctx, 311 - turn * 21, 373, 38, 20 + arch * 0.4);
   ctx.stroke();
+  ctx.save();
+  const listen = reduced ? 0 : bell(time % 16700, 2500, 3250, 4600);
+  ctx.translate(turn * 42 + 280, 375);
+  ctx.rotate(-0.085 * listen + 0.055 * petted);
+  ctx.translate(-280, -375 + listen * -2);
   const head = new Path2D('M 250 369 L 251 342 Q 252 337 257 341 L 270 350 Q 282 347 291 351 '
     + 'L 302 342 Q 307 338 308 345 L 309 370 Q 309 387 280 388 Q 250 387 250 369 Z');
   ctx.fill(head);
@@ -119,6 +115,7 @@ function drawCat(ctx: CanvasRenderingContext2D, time: number, petted: number, re
   ctx.stroke();
   ctx.fillStyle = ink;
   oval(ctx, 282, 373, 2.5, 1.7);
+  ctx.restore();
   ctx.fillStyle = '#f2cb99';
   for (const x of [266, 301, 326]) {
     oval(ctx, x, 389, 8, 4.5);
@@ -153,86 +150,229 @@ function contact(ctx: CanvasRenderingContext2D, x: number, y: number, amount: nu
   ctx.restore();
 }
 
-export interface VisitSceneMotion { kind: VisitMotion; progress: number }
+export interface VisitSceneMotion { kind: VisitMotion; progress: number; arrivalGreeting?: boolean }
 
-export function drawVisitScene(ctx: CanvasRenderingContext2D,
-  guest: Character, host: Character, elapsed: number, leaving: boolean, reduced: boolean,
-  motion: VisitSceneMotion | null = null,
-): void {
-  // Even stale local preview/interaction state cannot show affection for matching characters.
-  if (guest === host && (motion?.kind === 'hug' || motion?.kind === 'snuggle')) motion = null;
-  const transition = reduced ? 1 : ease(elapsed, 0, visitTransitionMs);
-  const seated = motion ? 1 : leaving ? 1 - transition : transition;
-  const t = motion ? reduced ? 0.53 : clamp(motion.progress) : 0;
-  const fullBody = motion && ['highFive', 'wave', 'hug', 'snuggle'].includes(motion.kind);
-  const standing = fullBody ? pulse(t, 0, 0.16, 0.84, 1) : 0;
-  const hug = motion?.kind === 'hug' ? pulse(t, 0.18, 0.40, 0.66, 0.85) : 0;
-  const snuggle = motion?.kind === 'snuggle' ? pulse(t, 0.18, 0.40, 0.67, 0.85) : 0;
-  const highFive = motion?.kind === 'highFive' ? pulse(t, 0.20, 0.40, 0.53, 0.78) : 0;
-  const wave = motion?.kind === 'wave' ? pulse(t, 0.22, 0.33, 0.66, 0.81) : 0;
-  const pet = motion?.kind === 'petCat' ? pulse(t, 0.10, 0.30, 0.73, 0.94) : 0;
-  const sip = motion?.kind === 'milkTea' ? pulse(t, 0.10, 0.32, 0.68, 0.94) : 0;
-  const together = hug * 64 + snuggle * 16 + highFive * 30 + pet * 16;
-  const walking = fullBody ? pulse(t, 0.17, 0.22, 0.30, 0.40) + pulse(t, 0.67, 0.72, 0.79, 0.85) : 0;
-  const step = Math.sin(t * Math.PI * 20) * walking;
-  const bounce = highFive * Math.sin(pulse(t, 0.35, 0.44, 0.47, 0.6) * Math.PI / 2) * 4;
-  const breathe = reduced || motion ? 0 : Math.sin(elapsed / 1100) * 0.7 * seated;
-  const eyeOpen = (offset: number) => reduced ? 1 : 1 - pulse((elapsed + offset) % 4700, 4000, 4110, 4180, 4300);
-  const poseFor = (partner: Character, offset: number): CompanionPose => ({
-    partner, step: offset ? -step : step, raisePaw: Math.max(highFive, wave),
-    wave: reduced ? 0 : Math.sin(t * Math.PI * 12 + offset) * wave * 12,
-    embrace: hug, turnBack: offset === 0 ? hug : 0,
-    eyesOpen: Math.max(snuggle, hug, sip) > 0.65 ? 0 : eyeOpen(offset),
-    gazeX: -3 * seated + (offset ? hug * 18 : 0), headTilt: highFive * 12 - snuggle * 7 + pet * 3,
-    headDip: sip * 8 + pet * 3, headOut: Math.max(highFive, wave) * 12 + pet * 8, busyPaws: sip > 0.01, petPaw: pet > 0,
-  });
-  const guestPose = poseFor(host, 0);
-  const hostPose = poseFor(guest, 600);
-  const pawLayers: (() => void)[] = [];
-  const drawPet = (character: Character, x: number, y: number, scale: number, mirror: boolean,
-    tilt: number, pose: CompanionPose, alpha: number, petPhase: number) => {
-    ctx.save();
-    ctx.globalAlpha *= alpha;
-    ctx.translate(x, y);
-    ctx.rotate(tilt);
-    ctx.scale(mirror ? -scale : scale, scale);
-    ctx.translate(-anchor.x, -anchor.y);
-    const transform = ctx.getTransform();
-    drawCompanion(ctx, character, pose);
-    if (pet > 0) pawLayers.push(() => {
-      ctx.save(); ctx.setTransform(transform);
-      drawCompanionCatPaw(ctx, character, pet, reduced ? 0 : Math.sin(t * Math.PI * 10 + petPhase) * 3);
-      ctx.restore();
-    });
-    ctx.restore();
-  };
-  const scale = mix(seatScale, 0.66, standing);
-  const sway = reduced ? 0 : Math.sin(t * Math.PI * 8) * 0.018 * hug;
-  const drawGuest = () => drawPet(guest, mix(-130, guestX, seated) + together,
-    seatY + breathe - bounce + hug * 19 - Math.abs(step), scale, true, sway, guestPose, seated, 0);
-  const drawHost = () => drawPet(host, mix(anchor.x, hostX, seated) - together,
-    mix(anchor.y, seatY, seated) - breathe - bounce - hug * 10 - Math.abs(step),
-    mix(1, scale, seated), false, sway, hostPose, 1, Math.PI);
-  if (standing > 0) {
-    ctx.save(); ctx.globalAlpha *= standing * 0.08; ctx.fillStyle = ink;
-    oval(ctx, guestX + together, 407 + hug * 19, 49, 7);
-    oval(ctx, hostX - together, 407 - hug * 10, 49, 7); ctx.restore();
-  }
-  // The nearer, back-facing partner naturally occludes the far partner's torso and arm.
-  if (hug > 0) { drawHost(); drawGuest(); }
-  else { drawGuest(); drawHost(); }
+function drawSteam(ctx: CanvasRenderingContext2D, x: number, y: number, strength: number, t: number) {
+  if (strength <= 0) return;
   ctx.save();
-  ctx.globalAlpha *= seated;
-  ctx.translate(0, standing * 190);
-  drawDesk(ctx);
-  for (const x of [175, 425]) {
-    ctx.fillStyle = '#e9c699'; oval(ctx, x, 404, 35, 5);
+  ctx.globalAlpha *= strength * 0.65;
+  ctx.strokeStyle = '#bb8c71';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    const drift = Math.sin(t * 25 + side) * 3;
+    ctx.beginPath();
+    ctx.moveTo(x + side * 6, y - 6);
+    ctx.bezierCurveTo(x + side * 9 + drift, y - 12, x + drift, y - 13, x + side * 5, y - 21);
+    ctx.stroke();
   }
-  drawCat(ctx, reduced ? 0 : motion ? t * 4600 : elapsed, pet, reduced);
-  drawCup(ctx, 175, 377 - sip * 91, '#d8e5d7', sip, guest);
-  drawCup(ctx, 425, 377 - sip * 91, '#f5d9cf', sip, host);
   ctx.restore();
-  for (const drawPaw of pawLayers) drawPaw();
-  heart(ctx, 300, 117, Math.max(hug, snuggle) * pulse(t, 0.35, 0.47, 0.67, 0.83));
-  if (motion?.kind === 'highFive') contact(ctx, 300, 297, pulse(t, 0.38, 0.42, 0.49, 0.6));
+}
+
+interface Actor {
+  x: number;
+  y: number;
+  scale: number;
+  tilt: number;
+  squash: number;
+  cel: VisitCel;
+  sip: number;
+  stroke: number;
+  gaze: number;
+  blink: number;
+  pawAngle: number;
+}
+
+function seated(i: number, elapsed: number, idle = 0): Actor {
+  const cycle = elapsed % 44800;
+  const offset = i * 970;
+  const look = i ? plateau(cycle, 6400, 6980, 7680, 8300) : plateau(cycle, 5940, 6550, 7780, 8500);
+  const teaTime = i ? 29500 : 10300;
+  const catTime = i ? 17400 : 36400;
+  const sip = plateau(cycle - teaTime, 0, 950, 2350, 3430) * idle;
+  const stroke = plateau(cycle - catTime, 0, 760, 2380, 3350) * idle;
+  const near = look * idle;
+  const blink = bell((elapsed + offset) % 5380, 3560, 3660, 3790);
+  return { x: seatX[i] + (i ? -1 : 1) * stroke * 8, y: floor + Math.sin((elapsed + offset) / 1090) * idle * 0.7,
+    scale: 0.99, tilt: near * 0.021 + stroke * 0.039 + sip * 0.025, squash: 0.018 * sip,
+    cel: 'seat', sip, stroke, pawAngle: -0.68, gaze: near + stroke * 0.6, blink: Math.max(blink * idle, sip * 0.79) };
+}
+
+function paintActor(ctx: CanvasRenderingContext2D, who: Character, i: number, a: Actor) {
+  drawVisitPet(ctx, who, a.cel, a.x, a.y, a.scale, i === 0, a.tilt, a.squash, a.gaze, a.blink, a.pawAngle);
+}
+
+function drawTable(ctx: CanvasRenderingContext2D, actors: Actor[], clock: number, reduced: boolean,
+  characters: Character[], visible: number) {
+  if (visible <= 0) return;
+  ctx.save();
+  ctx.globalAlpha *= visible;
+  ctx.translate(0, (1 - visible) * 115);
+  drawDesk(ctx);
+  const catX = -16 * actors[0].stroke + 16 * actors[1].stroke;
+  const turn = actors[1].stroke;
+  drawCat(ctx, clock, Math.max(actors[0].stroke, actors[1].stroke), reduced, catX, turn);
+  for (const [i, a] of actors.entries()) {
+    const side = i === 0 ? 1 : -1;
+    const x = mix(seatX[i] - side * 11, a.x + side * 7, a.sip);
+    const y = mix(377, a.y - 86 + a.sip * 1.7 * Math.sin(clock / 380), a.sip);
+    ctx.fillStyle = '#e9c699';
+    oval(ctx, seatX[i] - side * 11, 403, 28, 4);
+    ctx.save(); ctx.translate(x, y); ctx.scale(0.84, 0.84);
+    drawCup(ctx, 0, 0, i ? '#f5d9cf' : '#d8e5d7'); ctx.restore();
+    drawSteam(ctx, x, y, a.sip, clock / 4200 + i);
+    if (a.sip > 0) {
+      for (const edge of [-1, 1]) {
+        ctx.save();
+        ctx.globalAlpha *= a.sip;
+        const shoulderX = a.x + edge * 39;
+        const shoulderY = a.y - 55;
+        const angle = Math.atan2(y + 12 - shoulderY, Math.abs(x + edge * 17 - shoulderX));
+        drawForepaw(ctx, characters[i], shoulderX, shoulderY, edge < 0, angle, 0.86);
+        ctx.restore();
+      }
+    }
+    if (a.stroke > 0) {
+      const rub = Math.sin(clock / 290 + i) * 0.16;
+      ctx.save();
+      ctx.globalAlpha *= a.stroke;
+      drawForepaw(ctx, characters[i], a.x + side * 46, a.y - 65, i === 0, 0.57 - a.stroke * (0.48 + rub), 0.98);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+function shade(ctx: CanvasRenderingContext2D, x: number, y: number, alpha: number) {
+  ctx.save(); ctx.globalAlpha *= 0.09 * alpha; ctx.fillStyle = ink;
+  oval(ctx, x, y + 2, 41, 5); ctx.restore();
+}
+
+function reception(ctx: CanvasRenderingContext2D, guest: Character, host: Character, desk: Workstation,
+  progress: number, leaving: boolean, useTable: boolean) {
+  const t = clamp(progress);
+  const change = beat(t, 0.22, 0.44);
+  const walk = beat(t, 0.62, 0.89);
+  const sit = useTable ? beat(t, 0.84, 1) : 0;
+  const threshold = beat(t, 0.42, 0.65);
+  const guestX = mix(97, 127, threshold) + (seatX[0] - 127) * walk;
+  const hostX = mix(bearToScene.transformPoint({ x: 120, y: 150 }).x, seatX[1], change);
+  // Inside and outside the doorway use the same walk, so passing the jamb never flips the visitor.
+  const entering = () => drawWalkingPet(ctx, guest, guestX, mix(394, floor, threshold),
+    mix(0.92, 1.31, beat(t, 0.42, 0.86)), true, beat(t, 0.37, 0.89) * 17);
+  const atDoor = leaving
+    ? () => drawVisitPet(ctx, guest, threshold < 0.31 ? 'back' : 'lookBack', guestX,
+      mix(394, floor, threshold), mix(0.60, 0.77, threshold), true)
+    : entering;
+  drawDoor(ctx, true, plateau(t, 0.35, 0.53, 0.73, 0.89), plateau(t, 0.23, 0.36, 0.85, 0.97),
+    t < 0.60 ? atDoor : undefined);
+  drawSoloAtDesk(ctx, host, desk, 1 - change);
+  ctx.save(); ctx.globalAlpha *= change;
+  const hello = plateau(t, 0.47, 0.57, 0.71, 0.86);
+  drawVisitPet(ctx, host, sit > 0.5 ? 'seat' : hello > 0.25 ? 'wave' : 'stand',
+    hostX, floor, mix(1.26, 1.03, change), false, hello * (0.035 + Math.sin(t * 50) * 0.024));
+  ctx.restore();
+  if (t >= 0.60 && walk < 0.16) {
+    atDoor();
+  } else if (walk >= 0.16 && walk < 0.96) {
+    if (leaving) drawWalkingPet(ctx, guest, guestX, floor, mix(1.03, 1.32, walk), false, (1 - walk) * 15);
+    else entering();
+  } else if (walk >= 0.96) {
+    const cel = sit > 0.5 ? 'seat' : leaving ? 'wave' : 'stand';
+    drawVisitPet(ctx, guest, cel, guestX, floor, 1.03, true, leaving ? -0.035 : 0);
+  }
+  drawWorkstation(ctx, desk, host, 1 - change);
+  drawTable(ctx, [seated(0, 0), seated(1, 0)], 0, true, [guest, host], sit);
+}
+
+export function drawVisitScene(ctx: CanvasRenderingContext2D, guest: Character, host: Character,
+  desk: Workstation, elapsed: number, leaving: boolean, reduced: boolean, motion: VisitSceneMotion | null, leaveStanding = false): void {
+  if (leaving || (!reduced && elapsed < visitTransitionMs)) {
+    const travel = reduced ? 1 : clamp(elapsed / visitTransitionMs);
+    reception(ctx, guest, host, desk, leaving ? 1 - travel : travel, leaving, leaving ? !leaveStanding : !motion?.arrivalGreeting);
+    return;
+  }
+  if (guest === host && (motion?.kind === 'hug' || motion?.kind === 'snuggle')) motion = null;
+  const t = motion ? clamp(motion.progress) : 0;
+  const kind = motion?.kind;
+  const affection = kind === 'hug' || kind === 'snuggle';
+  const standing = motion?.arrivalGreeting ? 1 - beat(t, 0.86, 1)
+    : affection || kind === 'highFive' || kind === 'wave' ? plateau(t, 0, 0.14, 0.84, 1) : 0;
+  const together = affection ? plateau(t, 0.09, 0.42, 0.69, 0.98) : 0;
+  const originalTap = kind === 'highFive' && guest !== host;
+  const pairAlpha = originalTap ? plateau(t, 0.12, 0.25, 0.78, 0.91) : 0;
+  const clock = reduced ? 0 : elapsed;
+  const quiet = reduced ? 0 : motion ? 1 - plateau(t, 0, 0.09, 0.92, 1) : 1;
+  const actors = [seated(0, clock, quiet), seated(1, clock, quiet)];
+  const characters = [guest, host];
+  // During a hug the visitor crosses in front of the host; the host's near paw is drawn last.
+  const order = kind === 'hug' ? [1, 0] : [0, 1];
+  for (const i of order) {
+    const a = actors[i];
+    const side = i === 0 ? 1 : -1;
+    if (standing > 0.45 && !affection) a.cel = 'stand';
+    if (affection) {
+      const hug = kind === 'hug';
+      a.x += side * together * (hug ? (i ? 54 : 63) : 16);
+      a.y += together * (hug ? (i ? -6 : 3) : 0);
+      a.scale -= together * (hug && !i ? 0.056 : 0.016);
+      a.tilt += together * (hug ? 0.06 : 0.067);
+      a.squash += 0.014 * together;
+      a.gaze = together;
+      a.blink = plateau(t, 0.35 + i * 0.04, 0.5, 0.66, 0.83);
+    } else if (kind === 'highFive') {
+      const wind = plateau(t, 0.12 + i * 0.09, 0.26 + i * 0.07, 0.71, 0.81);
+      const tap = plateau(t, 0.32 + i * 0.05, 0.465, 0.54, 0.69);
+      a.x += side * 29 * tap;
+      a.pawAngle = 0.6 - 0.86 * tap;
+      a.cel = tap > 0.52 ? 'clap' : wind > 0.3 ? 'ready' : a.cel;
+      a.squash = 0.07 * bell(t, 0.21 + i * 0.05, 0.34, 0.43) - 0.018 * tap;
+      a.y -= 4 * bell(t, 0.36, 0.46, 0.59);
+    } else if (kind === 'wave') {
+      const wave = i ? plateau(t, 0.45, 0.55, 0.73, 0.83) : plateau(t, 0.14, 0.24, 0.51, 0.63);
+      const bow = i ? bell(t, 0.24, 0.37, 0.52) : 0;
+      if (wave > 0.24) a.cel = 'wave';
+      a.pawAngle = 0.74 - wave * (1.48 + Math.sin(t * 43) * 0.29);
+      a.tilt += 0.12 * bow + wave * (0.017 + Math.sin(t * 32) * 0.055);
+      a.squash = 0.09 * bow;
+    } else if (kind === 'milkTea') {
+      const delay = i ? 0 : 0.19;
+      a.sip = Math.max(a.sip, plateau(t, 0.06 + delay, 0.29 + delay, 0.51 + delay, 0.75 + delay));
+      a.blink = Math.max(a.blink, a.sip * 0.85);
+      a.tilt += 0.038 * a.sip;
+      a.squash = 0.036 * bell(t, 0.28 + delay, 0.4 + delay, 0.55 + delay);
+    } else if (kind === 'petCat') {
+      a.stroke = Math.max(a.stroke, i ? plateau(t, 0.53, 0.64, 0.79, 0.95) : plateau(t, 0.07, 0.20, 0.36, 0.53));
+      a.x += side * 8 * a.stroke;
+      a.tilt += 0.043 * a.stroke;
+      a.gaze += 0.6 * a.stroke;
+    }
+    if (standing) shade(ctx, a.x, floor, standing * (1 - pairAlpha));
+    if (pairAlpha < 1) {
+      ctx.save(); ctx.globalAlpha *= 1 - pairAlpha;
+      if (kind === 'hug' && !i && together > 0.22) {
+        const turn = beat(together, 0.22, 0.54);
+        if (turn < 1) {
+          ctx.save(); ctx.globalAlpha *= 1 - turn; paintActor(ctx, guest, i, a); ctx.restore();
+        }
+        ctx.globalAlpha *= turn;
+        drawVisitPet(ctx, guest, 'lookBack', a.x, a.y, a.scale, false, -a.tilt, a.squash);
+      } else paintActor(ctx, characters[i], i, a);
+      ctx.restore();
+    }
+  }
+  if (originalTap && pairAlpha > 0) {
+    const frame = beat(t, 0.19, 0.80);
+    drawHighFiveSprite(ctx, frame, guest === '布布' ? 499 : 101, floor - 225 * 1.66, 1.66, pairAlpha, guest === '布布');
+  }
+  if (kind === 'hug' && together > 0.4) {
+    const hold = beat(together, 0.4, 0.79);
+    const hostPose = actors[1];
+    ctx.save(); ctx.globalAlpha *= hold;
+    drawForepaw(ctx, host, hostPose.x - 22, hostPose.y - 48, false, -0.28, 1.07);
+    ctx.restore();
+  }
+  drawTable(ctx, actors, clock, reduced, characters, 1 - standing);
+  if (kind === 'highFive' && !originalTap) contact(ctx, 300, 327, bell(t, 0.445, 0.48, 0.56));
+  if (affection) heart(ctx, 300, 120, plateau(t, 0.44, 0.52, 0.65, 0.74) * 0.56);
 }

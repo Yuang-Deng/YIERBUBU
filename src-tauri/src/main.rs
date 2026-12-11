@@ -45,6 +45,8 @@ fn main() {
             #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             desktop::get_pet_menu,
             #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+            desktop::open_visit_menu,
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             desktop::set_friend_menu,
             #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             desktop::close_pet_menu,
