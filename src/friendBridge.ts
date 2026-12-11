@@ -1,5 +1,6 @@
 import { tauri } from './desktopApi';
 import { FriendClient } from './friendClient';
+import { previewVisitMenu, visitMenuItems, type VisitChoice } from './visitMenu';
 import type { Character } from './bearScene';
 import { requestId } from './friendTypes';
 import type { FriendAction, FriendMenu, FriendRequest, FriendView, Message, Visit } from './friendTypes';
@@ -13,7 +14,7 @@ function friendMenu(view: FriendView): FriendMenu {
 }
 
 export function startFriends(character: () => Character,
-  onScene: (away: boolean, visit: Visit | null, serverTime?: number, message?: Message) => void) {
+  onScene: (away: boolean, visit: Visit | null, serverTime: number | undefined, restored: boolean, message?: Message) => void) {
   const dialog = document.querySelector<HTMLDialogElement>('#friend-preview')!;
   const friendsButton = document.querySelector<HTMLButtonElement>('#friend-preview-open')!;
   let frame: HTMLIFrameElement | undefined;
@@ -22,6 +23,34 @@ export function startFriends(character: () => Character,
   let nativeMenu: FriendMenu | undefined;
   let menuUpdate = Promise.resolve();
   const petWindow = tauri?.window.getCurrentWindow();
+
+  const preview = tauri ? null : previewVisitMenu(chooseVisitItem);
+  let menuKey = '';
+
+  function chooseVisitItem(id: string, choice: VisitChoice) {
+    const snap = view.snapshot;
+    const visit = snap?.visit;
+    if (view.connection !== 'online' || !snap || !visit || visit.id !== id) return;
+    const allowed = visitMenuItems(visit, visit.from === snap.own.id, view.busy);
+    if (!allowed.some(item => item.action === choice && item.enabled)) return;
+    request({ id: requestId(), action: choice === 'return'
+      ? { kind: 'return' } : { kind: 'play', visit: id, motion: choice } });
+  }
+
+  async function openMenu(event: MouseEvent) {
+    const snap = view.snapshot;
+    const visit = snap?.visit;
+    const x = event.clientX, y = event.clientY;
+    if (snap && visit && view.connection === 'online') {
+      event.preventDefault();
+      const items = visitMenuItems(visit, visit.from === snap.own.id, view.busy);
+      if (tauri) await tauri.core.invoke('open_visit_menu', { x, y, visit: visit.id, items });
+      else preview!.open(x, y, visit.id, items);
+    } else if (tauri) {
+      event.preventDefault();
+      await tauri.core.invoke('open_pet_menu', { x, y });
+    }
+  }
 
   function sendState() {
     if (!ready) return;
@@ -35,9 +64,14 @@ export function startFriends(character: () => Character,
   }
 
   const client = new FriendClient(character, (next, message) => {
+    const restored = view?.connection !== 'online' && next.connection === 'online';
     view = next;
     const snap = view.snapshot;
-    const active = view.connection === 'online' && snap?.visit?.phase === 'visiting' ? snap.visit : null;
+    const active = view.connection === 'online' ? snap?.visit : null;
+    const key = active ? JSON.stringify([active.id, active.phase, active.interaction?.id, active.availableActions, view.busy]) : '';
+    if (key !== menuKey) preview?.refresh(active?.id,
+      snap && active ? visitMenuItems(active, active.from === snap.own.id, view.busy) : []);
+    menuKey = key;
     const unread = snap?.unread ?? 0;
     const mode = friendMenu(view);
     friendsButton.textContent = unread ? `好友（${unread}）` : '好友';
@@ -53,7 +87,8 @@ export function startFriends(character: () => Character,
       dialog.close();
     }
     const own = snap?.own.id;
-    onScene(active !== null && active.from === own, active, snap?.serverTime, message);
+    const outgoing = !!active && active.from === own;
+    onScene(outgoing, active && (outgoing || active.phase === 'visiting') ? active : null, snap?.serverTime, restored, message);
     sendState();
   });
 
@@ -63,6 +98,7 @@ export function startFriends(character: () => Character,
   }
 
   if (petWindow) {
+    void petWindow.listen<[string, VisitChoice]>('visit-menu-choice', ({ payload }) => chooseVisitItem(...payload)).catch(console.error);
     void petWindow.listen<FriendRequest>('friend-request', ({ payload }) => request(payload)).catch(console.error);
     void petWindow.listen<'visit' | 'return'>('friend-shortcut', ({ payload }) => {
       const mode = friendMenu(view);
@@ -100,7 +136,7 @@ export function startFriends(character: () => Character,
   }
 
   client.start();
-  return () => client.refreshCharacter();
+  return { refreshCharacter: () => client.refreshCharacter(), openMenu };
 }
 
 export async function connectPanel(show: (view: FriendView) => void) {

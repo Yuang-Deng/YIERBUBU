@@ -26,7 +26,9 @@ import {
 import { tauri, type PetPreferences, type PetSettings } from './desktopApi';
 import { startFriends } from './friendBridge';
 import { gifts, visitActions, type Gift, type Visit, type VisitInteraction } from './friendTypes';
-import { drawVisitScene, visitTransitionMs } from './visitScene';
+import { drawVisitScene } from './visitScene';
+import { onVisitArtLoad } from './visitArt';
+import { departMs, drawHomeTrip, returnWaitMs, visitTransitionMs } from './visitTravel';
 
 const contactProgress = 0.75;
 const minTapProgress = 0.94;
@@ -266,13 +268,6 @@ async function startBearScene(
     }
     canvas.tabIndex = 0;
     canvas.title = '按住头顶揉一揉，按住左脸颊捏一捏，拖动身体或键盘移动桌宠，右键打开桌宠菜单';
-    canvas.addEventListener('contextmenu', (event) => {
-      event.preventDefault();
-      void core.invoke('open_pet_menu', { x: event.clientX, y: event.clientY }).catch((error: unknown) => {
-        console.error('打开桌宠菜单失败', error);
-        status.textContent = '打开桌宠菜单失败';
-      });
-    });
   } else {
     projectionControl.addEventListener('change', () => setProjectionEnabled(projectionControl.checked));
     characters.addEventListener('change', () => { selectCharacter(syncCharacter()); refreshFriendCharacter(); });
@@ -316,7 +311,8 @@ async function startBearScene(
   let fishingFrameVisible = false;
   let away = false;
   let departureStartedAt = -Infinity;
-  let visitor: { visit: Visit; time: number; leaving: boolean } | null = null;
+  let returnStartedAt: number | null = null;
+  let visitor: { visit: Visit; host: Character; time: number; leaving: boolean; leaveStanding?: boolean; greetingId?: string } | null = null;
   let notification: { label: string; time: number } | null = null;
   let play: { motion: VisitInteraction; guest: Character; start: number; end: number } | null = null;
   let playStartTimer: number | undefined;
@@ -327,7 +323,7 @@ async function startBearScene(
   }
 
   function inVisitScene(): boolean {
-    return away || visitor !== null || playing();
+    return away || returnStartedAt !== null || visitor !== null;
   }
 
   function clearSoloPose(): void {
@@ -355,18 +351,23 @@ async function startBearScene(
     if (visit && motion && serverTime !== undefined && motion.endsAt > serverTime) {
       play = {
         motion, guest: visit.character,
-        start: now + motion.startsAt - serverTime,
+        start: Math.max(now + motion.startsAt - serverTime,
+          !reducedMotion.matches && visitor ? visitor.time + visitTransitionMs : -Infinity),
         end: now + motion.endsAt - serverTime,
       };
       const begin = () => {
         if (!playing()) return;
-        if (away) departureStartedAt = -Infinity;
         clearSoloPose();
         updateSceneLabel();
         scheduleMotion();
       };
-      if (play.start > now) playStartTimer = window.setTimeout(begin, Math.ceil(play.start - now));
-      else begin();
+      if (play.start > now) {
+        playStartTimer = window.setTimeout(begin, Math.ceil(play.start - now));
+        if (play.motion.id === visitor?.greetingId) {
+          updateSceneLabel();
+          scheduleMotion();
+        }
+      } else begin();
       playEndTimer = window.setTimeout(finishInteraction, Math.ceil(play.end - now));
     } else {
       finishInteraction();
@@ -382,7 +383,7 @@ async function startBearScene(
   }
 
   function friendAnimating(now: number): boolean {
-    return !reducedMotion.matches && (playing(now) || (away && now - departureStartedAt < exitMs)
+    return !reducedMotion.matches && (playing(now) || (away && now - departureStartedAt < departMs) || returnStartedAt !== null
       || visitor !== null
       || (notification !== null && now - notification.time < 2100));
   }
@@ -641,26 +642,32 @@ async function startBearScene(
     if (frameBuffer) ctx.reset?.();
     ctx.setTransform(canvas.width / scene.width, 0, 0, canvas.height / scene.height, 0, 0);
     ctx.clearRect(0, 0, scene.width, scene.height);
-    if (exitStartedAt === null && play && playing(now)) {
+    const showingHome = away ? !visitor || now - departureStartedAt < departMs
+      : returnStartedAt !== null && (!visitor || now >= returnStartedAt || reducedMotion.matches);
+    if (exitStartedAt === null && showingHome) {
       headHitArea = null;
       fishingFrameVisible = false;
-      drawVisitScene(ctx, play.guest, play.motion.host, visitTransitionMs, false,
-        reducedMotion.matches, { kind: play.motion.motion, progress: (now - play.start) / (play.end - play.start) });
-      return;
+      const outbound = away ? (now - departureStartedAt) / departMs : 1 - (now - returnStartedAt!) / departMs;
+      if (away || (!reducedMotion.matches && outbound > 0)) {
+        drawHomeTrip(ctx, character, workstation, reducedMotion.matches ? 1 : outbound, !away);
+        return;
+      }
+      returnStartedAt = null;
+      visitor = null;
+      lastActivityAt = now;
+      updateSceneLabel();
+      scheduleIdleTick(now);
     }
     if (visitor && exitStartedAt === null) {
       headHitArea = null;
       fishingFrameVisible = false;
-      character = selectedCharacter;
-      drawVisitScene(ctx, visitor.visit.character, character, now - visitor.time,
-        visitor.leaving, reducedMotion.matches);
-      return;
-    }
-    if (away && exitStartedAt === null) {
-      headHitArea = null;
-      fishingFrameVisible = false;
-      const elapsed = now - departureStartedAt;
-      if (!reducedMotion.matches && elapsed < exitMs) drawExit(ctx, elapsed, character, workstation);
+      const greeting = !!play && play.motion.id === visitor.greetingId;
+      const waiting = greeting && play !== null && now < play.start;
+      const motion = play && !visitor.leaving && (playing(now) || waiting)
+        ? { kind: play.motion.motion, progress: waiting ? 0 : reducedMotion.matches ? 0.51 : (now - play.start) / (play.end - play.start),
+          arrivalGreeting: greeting } : null;
+      drawVisitScene(ctx, visitor.visit.character, visitor.host, workstation, now - visitor.time,
+        visitor.leaving, reducedMotion.matches, motion, visitor.leaveStanding);
       return;
     }
     if (exitStartedAt !== null) {
@@ -752,8 +759,12 @@ async function startBearScene(
 
   function updateSceneLabel(): void {
     const label = play && playing() ? `${play.guest}和${play.motion.host}正在${visitActions[play.motion.motion]}`
-      : away ? `${character}正在好友家`
-      : visitor && !visitor.leaving ? `${character}正在接待来访的${visitor.visit.character}`
+      : away && !visitor ? `${character}正在去好友家`
+      : returnStartedAt !== null ? `${character}正在开门回家`
+      : visitor?.leaving ? `${visitor.host}正在送别${visitor.visit.character}`
+      : visitor?.greetingId && visitor.visit.interaction?.id === visitor.greetingId
+        && (!play || performance.now() < play.start) ? `${visitor.host}正在迎接${visitor.visit.character}`
+      : visitor && !visitor.leaving ? `${visitor.visit.character}和${visitor.host}在茶桌边`
       : exitStartedAt !== null ? `${character}正在蹬桌下班`
       : entranceStartedAt !== null ? `${character}正在从键盘后粗现`
       : characterSwitch ? `${character}正在交接给${characterSwitch.to}`
@@ -761,7 +772,7 @@ async function startBearScene(
       : activeIdle === null ? `${character}坐在键盘和鼠标前` : `${character}${idleDescriptions[activeIdle.kind]}`;
     canvas.setAttribute('aria-label', label);
     if (petWindow) canvas.title = inVisitScene()
-      ? '拖动双人场景移动桌宠，右键打开好友面板互动'
+      ? '拖动双人场景移动桌宠，右键选择互动或回家'
       : '按住头顶揉一揉，按住左脸颊捏一捏，拖动身体或键盘移动桌宠，右键打开桌宠菜单';
   }
 
@@ -776,7 +787,7 @@ async function startBearScene(
   function updateCharacterSwitch(now: number): void {
     if (!characterSwitch && selectedCharacter === character) return;
 
-    const animateSwitch = !visitor && !away && !reducedMotion.matches && switchSpritesReady();
+    const animateSwitch = !inVisitScene() && !reducedMotion.matches && switchSpritesReady();
     if (!animateSwitch) {
       characterSwitch = null;
       idleExit = null;
@@ -1244,7 +1255,7 @@ async function startBearScene(
   if (!petWindow) canvas.addEventListener('pointerleave', () => canvas.classList.remove('head-rub-hover'));
 
   canvas.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith('Mac')) || away || exitStartedAt !== null) return;
+    if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith('Mac')) || exitStartedAt !== null) return;
     if (!inputEnabled || inVisitScene()) {
       if (event.isPrimary) void petWindow?.startDragging();
       return;
@@ -1400,30 +1411,43 @@ async function startBearScene(
   new ResizeObserver(resizeCanvas).observe(canvas);
   window.addEventListener('resize', resizeCanvas);
   redrawWhenExitLoads(render);
+  onVisitArtLoad(render);
   updateSceneLabel();
   resizeCanvas();
-  const refreshFriendCharacter = startFriends(() => selectedCharacter, (isAway, visit, serverTime, incoming) => {
-    const visiting = isAway ? null : visit;
+  const { refreshCharacter: refreshFriendCharacter, openMenu } = startFriends(() => selectedCharacter, (isAway, visit, serverTime, restored, incoming) => {
+    const visiting = visit?.phase === 'visiting' ? visit : null;
+    const host = !isAway ? selectedCharacter : visiting?.host ?? visiting?.interaction?.host
+      ?? (visitor?.visit.id === visiting?.id ? visitor?.host : undefined);
     const now = performance.now();
     if (isAway !== away) {
       away = isAway;
       endEntrance();
       if (away) {
-        departureStartedAt = now;
+        departureStartedAt = restored || reducedMotion.matches ? now - departMs
+          : now - Math.max(0, (serverTime ?? 0) - (visit?.departedAt ?? serverTime ?? 0));
+        returnStartedAt = null;
+        visitor = null;
         characterSwitch = null;
         character = selectedCharacter;
         clearSoloPose();
       } else {
         character = selectedCharacter;
-        entranceStartedAt = reducedMotion.matches || document.hidden ? null : now;
+        const elapsed = Math.min(departMs, now - departureStartedAt);
+        returnStartedAt = reducedMotion.matches || document.hidden ? null
+          : now - (departMs - elapsed) + (elapsed === departMs ? returnWaitMs : 0);
         wakeFromIdle();
         updateIdleScene();
       }
       updateSceneLabel();
       scheduleMotion();
     }
-    if (visiting && (visitor?.visit.id !== visiting.id || visitor.leaving)) {
-      visitor = { visit: visiting, time: now, leaving: false };
+    if (visiting && host && (visitor?.visit.id !== visiting.id || visitor.leaving)) {
+      returnStartedAt = null;
+      const elapsed = Math.max(restored || reducedMotion.matches ? visitTransitionMs : 0, (serverTime ?? 0) - (visiting.arrivedAt ?? serverTime ?? 0));
+      const first = visiting.interaction;
+      // Older services omit the marker, but send the automatic tap with the first live arrival.
+      const greetingId = first && (first.arrivalGreeting ?? (!restored && first.motion === 'highFive')) ? first.id : undefined;
+      visitor = { visit: visiting, host, time: now - elapsed, leaving: false, greetingId };
       endEntrance();
       characterSwitch = null;
       character = selectedCharacter;
@@ -1431,18 +1455,31 @@ async function startBearScene(
       updateSceneLabel();
       scheduleMotion();
     } else if (!visiting && visitor && !visitor.leaving) {
-      visitor = { ...visitor, time: now, leaving: true };
+      const elapsed = Math.min(visitTransitionMs, now - visitor.time);
+      const leaveStanding = !!play && play.motion.id === visitor.greetingId
+        && now < play.start + 0.86 * (play.end - play.start);
+      visitor = { ...visitor, time: now - (visitTransitionMs - elapsed), leaving: true, leaveStanding };
       updateSceneLabel();
       scheduleMotion();
     }
-    if (visiting && visitor && !visitor.leaving) visitor.visit = visiting;
-    syncInteraction(visit, serverTime);
+    if (visiting && visitor && host && !visitor.leaving) {
+      visitor.visit = visiting;
+      visitor.host = host;
+      updateSceneLabel();
+    }
+    syncInteraction(visitor && !visitor.leaving ? visiting : null, serverTime);
     if (incoming) {
       const gift = incoming.kind === 'gift' ? gifts[incoming.body as Gift] : undefined;
       notification = { label: gift ? `${gift.icon} 收到${gift.name}` : '✉ 收到新消息', time: now };
       if (reducedMotion.matches) window.setTimeout(render, 2100);
       scheduleMotion();
     }
+  });
+  canvas.addEventListener('contextmenu', event => {
+    void openMenu(event).catch(error => {
+      console.error('打开桌宠菜单失败', error);
+      status.textContent = '打开桌宠菜单失败';
+    });
   });
   if (entranceStartedAt !== null) scheduleMotion();
   updateIdleScene();
