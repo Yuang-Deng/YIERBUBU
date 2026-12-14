@@ -1,10 +1,15 @@
 import { bearToScene, drawWorkstation, ink, type Character, type Workstation } from './bearScene';
 import { bell, clamp, mix, oval, plateau } from './drawUtils';
-import type { VisitMotion } from './friendTypes';
+import type { VisitInteraction, VisitMotion } from './friendTypes';
 import { beat, drawDoor, drawSoloAtDesk, visitTransitionMs } from './visitTravel';
 import { drawForepaw, drawVisitPet, type VisitCel } from './visitArt';
+import { floorPlay, tablePlay } from './visitPlay';
 import { drawHighFiveSprite, drawWalkingPet } from './characterSwitch';
 
+export { visitArtReady } from './visitArt';
+
+const affectionate = new Set<VisitMotion>(['hug', 'snuggle', 'carry', 'ride', 'bath', 'pat', 'kiss']);
+const standingPlay = new Set<VisitMotion>(['carry', 'ride', 'bath', 'pat', 'kiss', 'chase', 'dance', 'photo']);
 const seatX = [184, 416];
 const floor = 412;
 
@@ -150,7 +155,10 @@ function contact(ctx: CanvasRenderingContext2D, x: number, y: number, amount: nu
   ctx.restore();
 }
 
-export interface VisitSceneMotion { kind: VisitMotion; progress: number; arrivalGreeting?: boolean }
+export interface VisitSceneMotion extends Pick<VisitInteraction, 'initiator' | 'arrivalGreeting'> {
+  kind: VisitMotion;
+  progress: number;
+}
 
 function drawSteam(ctx: CanvasRenderingContext2D, x: number, y: number, strength: number, t: number) {
   if (strength <= 0) return;
@@ -292,7 +300,12 @@ export function drawVisitScene(ctx: CanvasRenderingContext2D, guest: Character, 
     reception(ctx, guest, host, desk, leaving ? 1 - travel : travel, leaving, leaving ? !leaveStanding : !motion?.arrivalGreeting);
     return;
   }
-  if (guest === host && (motion?.kind === 'hug' || motion?.kind === 'snuggle')) motion = null;
+  drawTogether(ctx, guest, host, elapsed, reduced, motion);
+}
+
+export function drawTogether(ctx: CanvasRenderingContext2D, guest: Character, host: Character,
+  elapsed: number, reduced: boolean, motion: VisitSceneMotion | null) {
+  if (guest === host && motion && affectionate.has(motion.kind)) motion = null;
   const t = motion ? clamp(motion.progress) : 0;
   const kind = motion?.kind;
   const affection = kind === 'hug' || kind === 'snuggle';
@@ -300,22 +313,43 @@ export function drawVisitScene(ctx: CanvasRenderingContext2D, guest: Character, 
     : affection || kind === 'highFive' || kind === 'wave' ? plateau(t, 0, 0.14, 0.84, 1) : 0;
   const together = affection ? plateau(t, 0.09, 0.42, 0.69, 0.98) : 0;
   const originalTap = kind === 'highFive' && guest !== host;
-  const pairAlpha = originalTap ? plateau(t, 0.12, 0.25, 0.78, 0.91) : 0;
+  const paired = originalTap && t > 0.175 && t < 0.85;
   const clock = reduced ? 0 : elapsed;
   const quiet = reduced ? 0 : motion ? 1 - plateau(t, 0, 0.09, 0.92, 1) : 1;
   const actors = [seated(0, clock, quiet), seated(1, clock, quiet)];
   const characters = [guest, host];
-  // During a hug the visitor crosses in front of the host; the host's near paw is drawn last.
-  const order = kind === 'hug' ? [1, 0] : [0, 1];
+  const fromHost = motion?.initiator === 'host';
+  const lead = fromHost ? host : guest;
+  const partner = fromHost ? guest : host;
+  if (kind && standingPlay.has(kind)) {
+    const rise = plateau(t, 0, 0.13, 0.88, 1);
+    if (rise < 0.36) {
+      for (const [i, actor] of actors.entries()) paintActor(ctx, characters[i], i, actor);
+    } else {
+      ctx.save();
+      if (fromHost) { ctx.translate(600, 0); ctx.scale(-1, 1); }
+      floorPlay(ctx, kind, lead, partner, t);
+      if (kind === 'kiss' || kind === 'carry' || kind === 'pat') {
+        heart(ctx, kind === 'kiss' ? 303 : 368, 137, plateau(t, 0.4, 0.49, 0.63, 0.77));
+      }
+      ctx.restore();
+    }
+    drawTable(ctx, actors, clock, reduced, characters, 1 - rise);
+    return;
+  }
+  // During a hug the initiating bear moves into the foreground.
+  const first = fromHost ? 1 : 0;
+  const order = paired ? [] : kind === 'hug' ? [1 - first, first] : [0, 1];
   for (const i of order) {
     const a = actors[i];
+    const active = i === first;
     const side = i === 0 ? 1 : -1;
     if (standing > 0.45 && !affection) a.cel = 'stand';
     if (affection) {
       const hug = kind === 'hug';
-      a.x += side * together * (hug ? (i ? 54 : 63) : 16);
-      a.y += together * (hug ? (i ? -6 : 3) : 0);
-      a.scale -= together * (hug && !i ? 0.056 : 0.016);
+      a.x += side * together * (hug ? (active ? 56 : 52) : 14);
+      a.y += together * (hug ? (active ? 8 : -17) : 0);
+      a.scale -= together * (hug && active ? 0.056 : 0.016);
       a.tilt += together * (hug ? 0.06 : 0.067);
       a.squash += 0.014 * together;
       a.gaze = together;
@@ -329,50 +363,53 @@ export function drawVisitScene(ctx: CanvasRenderingContext2D, guest: Character, 
       a.squash = 0.07 * bell(t, 0.21 + i * 0.05, 0.34, 0.43) - 0.018 * tap;
       a.y -= 4 * bell(t, 0.36, 0.46, 0.59);
     } else if (kind === 'wave') {
-      const wave = i ? plateau(t, 0.45, 0.55, 0.73, 0.83) : plateau(t, 0.14, 0.24, 0.51, 0.63);
-      const bow = i ? bell(t, 0.24, 0.37, 0.52) : 0;
+      const wave = !active ? plateau(t, 0.45, 0.55, 0.73, 0.83) : plateau(t, 0.14, 0.24, 0.51, 0.63);
+      const bow = !active ? bell(t, 0.24, 0.37, 0.52) : 0;
       if (wave > 0.24) a.cel = 'wave';
       a.pawAngle = 0.74 - wave * (1.48 + Math.sin(t * 43) * 0.29);
       a.tilt += 0.12 * bow + wave * (0.017 + Math.sin(t * 32) * 0.055);
       a.squash = 0.09 * bow;
     } else if (kind === 'milkTea') {
-      const delay = i ? 0 : 0.19;
+      const delay = active ? 0 : 0.19;
       a.sip = Math.max(a.sip, plateau(t, 0.06 + delay, 0.29 + delay, 0.51 + delay, 0.75 + delay));
       a.blink = Math.max(a.blink, a.sip * 0.85);
       a.tilt += 0.038 * a.sip;
       a.squash = 0.036 * bell(t, 0.28 + delay, 0.4 + delay, 0.55 + delay);
+    } else if (kind === 'cookie' || kind === 'bubbles') {
+      const show = plateau(t, 0, 0.21, 0.80, 1);
+      a.gaze = show;
+      a.tilt = show * (active ? 0.035 : 0.055);
+      if (kind === 'cookie') {
+        const chew = plateau(t, 0.61, 0.72, 0.83, 0.92);
+        a.squash = chew * (0.025 + Math.sin(t * 62 + i) * 0.018);
+        a.blink = chew;
+      } else a.blink = active ? show * 0.85 : bell(t, 0.55, 0.61, 0.68);
     } else if (kind === 'petCat') {
-      a.stroke = Math.max(a.stroke, i ? plateau(t, 0.53, 0.64, 0.79, 0.95) : plateau(t, 0.07, 0.20, 0.36, 0.53));
+      a.stroke = Math.max(a.stroke, !active ? plateau(t, 0.53, 0.64, 0.79, 0.95) : plateau(t, 0.07, 0.20, 0.36, 0.53));
       a.x += side * 8 * a.stroke;
       a.tilt += 0.043 * a.stroke;
       a.gaze += 0.6 * a.stroke;
     }
-    if (standing) shade(ctx, a.x, floor, standing * (1 - pairAlpha));
-    if (pairAlpha < 1) {
-      ctx.save(); ctx.globalAlpha *= 1 - pairAlpha;
-      if (kind === 'hug' && !i && together > 0.22) {
-        const turn = beat(together, 0.22, 0.54);
-        if (turn < 1) {
-          ctx.save(); ctx.globalAlpha *= 1 - turn; paintActor(ctx, guest, i, a); ctx.restore();
-        }
-        ctx.globalAlpha *= turn;
-        drawVisitPet(ctx, guest, 'lookBack', a.x, a.y, a.scale, false, -a.tilt, a.squash);
-      } else paintActor(ctx, characters[i], i, a);
-      ctx.restore();
-    }
+    if (standing) shade(ctx, a.x, a.y, standing);
+    if (kind === 'hug' && active && together > 0.22) {
+      drawVisitPet(ctx, lead, together < 0.53 ? 'lookBack' : 'back', a.x, a.y, a.scale, fromHost, -a.tilt);
+    } else paintActor(ctx, characters[i], i, a);
   }
-  if (originalTap && pairAlpha > 0) {
+  if (paired) {
     const frame = beat(t, 0.19, 0.80);
-    drawHighFiveSprite(ctx, frame, guest === '布布' ? 499 : 101, floor - 225 * 1.66, 1.66, pairAlpha, guest === '布布');
+    drawHighFiveSprite(ctx, frame, guest === '布布' ? 499 : 101, floor - 225 * 1.66, 1.66, 1, guest === '布布');
   }
   if (kind === 'hug' && together > 0.4) {
-    const hold = beat(together, 0.4, 0.79);
-    const hostPose = actors[1];
-    ctx.save(); ctx.globalAlpha *= hold;
-    drawForepaw(ctx, host, hostPose.x - 22, hostPose.y - 48, false, -0.28, 1.07);
-    ctx.restore();
+    const back = actors[first];
+    drawForepaw(ctx, partner, back.x + (fromHost ? -67 : 67), back.y - 52, fromHost, -0.23, 1.12);
   }
   drawTable(ctx, actors, clock, reduced, characters, 1 - standing);
+  if (kind === 'cookie' || kind === 'bubbles') {
+    ctx.save();
+    if (fromHost) { ctx.translate(600, 0); ctx.scale(-1, 1); }
+    tablePlay(ctx, kind, lead, partner, t);
+    ctx.restore();
+  }
   if (kind === 'highFive' && !originalTap) contact(ctx, 300, 327, bell(t, 0.445, 0.48, 0.56));
   if (affection) heart(ctx, 300, 120, plateau(t, 0.44, 0.52, 0.65, 0.74) * 0.56);
 }

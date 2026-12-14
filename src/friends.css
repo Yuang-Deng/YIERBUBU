@@ -56,5 +56,7 @@ input:not([type=checkbox]) {
 @media (max-width: 420px) { main { padding: 13px; } .gift small { display: none; } }
 
 #visit-actions { padding-top: 11px; }
-.visit-actions { flex-wrap: wrap; }
+.visit-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.visit-actions button { font-size: 13px; padding: 5px 0; }
+@media (max-width: 374px) { .visit-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 #visit-action-status { margin-top: 4px; }

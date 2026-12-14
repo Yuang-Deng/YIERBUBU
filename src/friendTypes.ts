@@ -12,8 +12,18 @@ export const visitActions = {
   wave: '打招呼',
   milkTea: '一起喝茶',
   petCat: '一起摸猫',
+  chase: '你给我站住',
+  cookie: '分你一口',
+  bubbles: '吹泡泡',
+  dance: '扭扭舞',
+  photo: '拍合照',
   hug: '抱抱',
   snuggle: '贴贴',
+  carry: '一把抱走',
+  ride: '背背',
+  bath: '搓泡泡',
+  pat: '摸摸头',
+  kiss: '亲脸颊',
 } as const;
 export type VisitMotion = keyof typeof visitActions;
 
@@ -21,6 +31,7 @@ export interface VisitInteraction {
   id: string;
   motion: VisitMotion;
   host: Character;
+  initiator?: 'guest' | 'host';
   arrivalGreeting?: boolean;
   startsAt: number;
   endsAt: number;

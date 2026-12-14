@@ -153,7 +153,7 @@ pub struct Desktop {
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     friend_menu: Mutex<FriendMenu>,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-    visit_popup: Mutex<Option<Menu<tauri::Wry>>>,
+    visit_popup: Mutex<Option<VisitPopup>>,
     #[cfg(target_os = "linux")]
     context_menu: OnceLock<tauri::menu::Menu<tauri::Wry>>,
 }
@@ -557,7 +557,7 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         // just once so toggle actions are not applied twice.
         setup_tray(app, &tray)?;
     }
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
         let config = app
             .config()
@@ -809,13 +809,29 @@ fn setup_tray(app: &App, tray: &TrayIcon) -> tauri::Result<()> {
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[tauri::command]
-pub fn set_friend_menu(window: WebviewWindow, mode: FriendMenu) -> Result<(), String> {
+pub fn set_friend_menu(
+    window: WebviewWindow,
+    mode: FriendMenu,
+    popup: Option<VisitPopup>,
+) -> Result<(), String> {
     if window.label() != "main" {
         return Err("只能从桌宠更新好友菜单".into());
     }
     let desktop = window.state::<Desktop>();
     let mut current = desktop.friend_menu.lock().unwrap();
     if *current == mode {
+        drop(current);
+        let mut previous = desktop.visit_popup.lock().unwrap();
+        let resize = previous.as_ref().map(VisitPopup::rows) != popup.as_ref().map(VisitPopup::rows);
+        *previous = popup;
+        drop(previous);
+        if let Some(menu) = window.get_webview_window("pet-menu") {
+            if resize {
+                menu.hide().map_err(|e| e.to_string())?;
+            } else if menu.is_visible().map_err(|e| e.to_string())? {
+                menu.emit("visit-menu-update", ()).map_err(|e| e.to_string())?;
+            }
+        }
         return Ok(());
     }
     let apply = || -> tauri::Result<()> {
@@ -836,6 +852,7 @@ pub fn set_friend_menu(window: WebviewWindow, mode: FriendMenu) -> Result<(), St
     };
     apply().map_err(|error| error.to_string())?;
     *current = mode;
+    *desktop.visit_popup.lock().unwrap() = popup;
     drop(current);
     if let Some(menu) = window.get_webview_window("pet-menu") {
         let _ = menu.hide();
@@ -850,16 +867,6 @@ pub fn set_friend_menu(window: WebviewWindow, mode: FriendMenu) -> Result<(), St
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn handle_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
-    if let Some(choice) = event.id().as_ref().strip_prefix("visit/") {
-        if let Some((visit, action)) = choice.split_once('/') {
-            if let Some(main) = app.get_webview_window("main") {
-                if let Err(error) = main.emit("visit-menu-choice", (visit, action)) {
-                    eprintln!("发送串门菜单动作失败: {error}");
-                }
-            }
-        }
-        return;
-    }
     let desktop = app.state::<Desktop>();
     let action = match event.id().as_ref() {
         "settings" => MenuAction::Settings,
@@ -1004,46 +1011,43 @@ pub fn run_menu_action(app: &AppHandle, action: MenuAction) -> Result<(), String
     apply().map_err(|e| e.to_string())
 }
 
-#[derive(Deserialize)]
-pub struct VisitMenuItem {
+#[derive(Clone, Deserialize, Serialize)]
+pub struct VisitPopup {
+    visit: String,
+    guest: String,
+    host: Option<String>,
+    away: bool,
+    items: Vec<VisitMenuItem>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct VisitMenuItem {
     action: String,
     label: String,
     enabled: bool,
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-#[tauri::command]
-pub fn open_visit_menu(
-    window: WebviewWindow,
-    x: f64,
-    y: f64,
-    visit: String,
-    items: Vec<VisitMenuItem>,
-) -> Result<(), String> {
-    if window.label() != "main" {
-        return Err("请从桌宠打开菜单".into());
+impl VisitPopup {
+    fn rows(&self) -> usize {
+        // The final return button spans a separate row.
+        self.items.len().saturating_sub(1).div_ceil(4)
     }
-    let show = || -> tauri::Result<()> {
-        let menu = Menu::new(&window)?;
-        for (index, item) in items.iter().enumerate() {
-            if index > 0 && item.action == "return" {
-                menu.append(&tauri::menu::PredefinedMenuItem::separator(&window)?)?;
-            }
-            let id = format!("visit/{visit}/{}", item.action);
-            menu.append(&MenuItem::with_id(&window, id, &item.label, item.enabled, None::<&str>)?)?;
-        }
-        // On GTK the popup can outlive this command. Keep its menu items until the next opening.
-        *window.state::<Desktop>().visit_popup.lock().unwrap() = Some(menu.clone());
-        window.popup_menu_at(&menu, tauri::LogicalPosition::new(x, y))
-    };
-    show().map_err(|error| error.to_string())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[tauri::command]
 pub fn open_pet_menu(window: WebviewWindow, x: f64, y: f64) -> Result<(), String> {
     if window.label() != "main" {
         return Err("请从桌宠打开菜单".into());
+    }
+    let desktop = window.state::<Desktop>();
+    let rows = desktop.visit_popup.lock().unwrap().as_ref().map(VisitPopup::rows);
+    #[cfg(target_os = "linux")]
+    if rows.is_none() {
+        let menu = desktop.context_menu.get().ok_or("找不到桌宠菜单")?;
+        return window
+            .popup_menu_at(menu, tauri::LogicalPosition::new(x, y))
+            .map_err(|error| error.to_string());
     }
     let menu = window
         .get_webview_window("pet-menu")
@@ -1055,12 +1059,11 @@ pub fn open_pet_menu(window: WebviewWindow, x: f64, y: f64) -> Result<(), String
         let anchor = LogicalPosition::new(origin.x + x, origin.y + y);
 
         // Windows locates monitors in physical pixels; CoreGraphics uses screen points.
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let point = anchor.to_physical::<f64>(scale);
         #[cfg(target_os = "macos")]
         let point = anchor;
 
-        let desktop = window.state::<Desktop>();
         let bound = *desktop.friend_menu.lock().unwrap() != FriendMenu::Hidden;
         let config = menu
             .config()
@@ -1069,7 +1072,10 @@ pub fn open_pet_menu(window: WebviewWindow, x: f64, y: f64) -> Result<(), String
             .iter()
             .find(|w| w.label == "pet-menu")
             .unwrap();
-        let menu_size = LogicalSize::new(config.width, config.height + if bound { 56.0 } else { 0.0 });
+        let menu_size = match rows {
+            Some(n) => LogicalSize::new(368.0, 66.0 + 90.0 * n as f64),
+            None => LogicalSize::new(config.width, config.height + if bound { 56.0 } else { 0.0 }),
+        };
         menu.set_size(menu_size)?;
         let mut left = point.x;
         let mut top = point.y;
@@ -1079,7 +1085,7 @@ pub fn open_pet_menu(window: WebviewWindow, x: f64, y: f64) -> Result<(), String
         {
             let area = monitor.work_area();
             let dpi = monitor.scale_factor();
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             let (start, span, size) = (
                 area.position.cast::<f64>(),
                 area.size.cast::<f64>(),
@@ -1094,7 +1100,7 @@ pub fn open_pet_menu(window: WebviewWindow, x: f64, y: f64) -> Result<(), String
             left = fit_menu_axis(left, size.width, start.x, span.width);
             top = fit_menu_axis(top, size.height, start.y, span.height);
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         menu.set_position(PhysicalPosition::new(
             left.round() as i32,
             top.round() as i32,
@@ -1107,7 +1113,7 @@ pub fn open_pet_menu(window: WebviewWindow, x: f64, y: f64) -> Result<(), String
     place().map_err(|e| e.to_string())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn fit_menu_axis(anchor: f64, size: f64, start: f64, span: f64) -> f64 {
     let end = start + span;
     let origin = if anchor + size > end {
@@ -1124,35 +1130,30 @@ pub async fn open_pet_menu(app: AppHandle) -> Result<(), String> {
     open_pet_settings(app).await
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[tauri::command]
-pub fn open_pet_menu(window: WebviewWindow, x: f64, y: f64) -> Result<(), String> {
-    if window.label() != "main" {
-        return Err("请从桌宠打开菜单".into());
-    }
-    let desktop = window.state::<Desktop>();
-    // Retain the GTK menu in application state after this command returns.
-    // Sharing it with the tray also keeps toggle labels consistent.
-    let menu = desktop.context_menu.get().ok_or("找不到桌宠菜单")?;
-    window
-        .popup_menu_at(menu, tauri::LogicalPosition::new(x, y))
-        .map_err(|error| error.to_string())
+pub fn get_pet_menu(desktop: State<'_, Desktop>) -> (bool, FriendMenu, Option<VisitPopup>) {
+    (
+        desktop.paused.load(Ordering::Relaxed),
+        *desktop.friend_menu.lock().unwrap(),
+        desktop.visit_popup.lock().unwrap().clone(),
+    )
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[tauri::command]
-pub fn get_pet_menu(desktop: State<'_, Desktop>) -> (bool, FriendMenu) {
-    (desktop.paused.load(Ordering::Relaxed), *desktop.friend_menu.lock().unwrap())
-}
-
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-#[tauri::command]
-pub fn close_pet_menu(window: WebviewWindow, action: Option<MenuAction>) -> Result<(), String> {
+pub fn close_pet_menu(
+    window: WebviewWindow,
+    action: Option<MenuAction>,
+    choice: Option<(String, String)>,
+) -> Result<(), String> {
     if window.label() != "pet-menu" {
         return Err("请从桌宠菜单操作".into());
     }
     window.hide().map_err(|e| e.to_string())?;
-    if let Some(action) = action {
+    if let Some(choice) = choice {
+        window.emit_to("main", "visit-menu-choice", choice).map_err(|e| e.to_string())?;
+    } else if let Some(action) = action {
         run_menu_action(window.app_handle(), action)?;
     }
     Ok(())

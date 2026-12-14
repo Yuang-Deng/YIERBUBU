@@ -46,8 +46,13 @@ const claimAttempts = new Map();
 let claimWindow = { until: 0, count: 0 };
 const waiting = new Set();
 const gifts = new Set(['heart', 'flowers', 'tea']);
-const playDuration = new Map([['highFive', 2600], ['wave', 2800], ['milkTea', 4200],
-  ['petCat', 4600], ['hug', 3600], ['snuggle', 3400]]);
+const playDuration = new Map([
+  ['highFive', 2600], ['wave', 2800], ['milkTea', 4200], ['petCat', 4600],
+  ['chase', 4300], ['cookie', 4600], ['bubbles', 4400], ['dance', 4100], ['photo', 3900],
+  ['hug', 3600], ['snuggle', 3400], ['carry', 4800], ['ride', 4800], ['bath', 5200],
+  ['pat', 3800], ['kiss', 3700],
+]);
+const affection = new Set(['hug', 'snuggle', 'carry', 'ride', 'bath', 'pat', 'kiss']);
 const legacyActions = ['highFive', 'hug', 'milkTea'];
 const onlineMs = 18_000;
 const pendingMs = 10_000;
@@ -206,17 +211,17 @@ function availableActions(visit) {
   if (!guest?.visitActions || !host?.visitActions) return [];
   return [...playDuration.keys()].filter(motion => guest.supportedActions.includes(motion)
     && host.supportedActions.includes(motion)
-    && (visit.character !== host.character || (motion !== 'hug' && motion !== 'snuggle')));
+    && (visit.character !== host.character || !affection.has(motion)));
 }
 
 function canPlay(visit) {
   return availableActions(visit).length > 0;
 }
 
-function startInteraction(visit, motion, startsAt, arrivalGreeting = false) {
+function startInteraction(visit, motion, startsAt, initiator) {
   visit.interaction = {
     id: bytes(12), motion, host: presence.get(visit.to).character,
-    startsAt, endsAt: startsAt + playDuration.get(motion), arrivalGreeting,
+    startsAt, endsAt: startsAt + playDuration.get(motion), initiator, arrivalGreeting: !initiator,
   };
 }
 
@@ -412,7 +417,7 @@ const server = createServer(async (req, res) => {
               '串门请求已结束', 409);
             visit.phase = 'visiting';
             visit.arrivedAt = now;
-            if (availableActions(visit).includes('highFive')) startInteraction(visit, 'highFive', now + 2300, true);
+            if (availableActions(visit).includes('highFive')) startInteraction(visit, 'highFive', now + 2300);
             break;
           case '/play':
             check(visit?.phase === 'visiting' && visit.id === body.visit, '串门已经结束', 409);
@@ -420,7 +425,7 @@ const server = createServer(async (req, res) => {
             check(playDuration.has(body.motion), '互动动作无效');
             check(availableActions(visit).includes(body.motion), '当前角色组合或客户端不支持这个互动', 409);
             check(!visit.interaction || visit.interaction.endsAt <= now, '等当前动作结束再玩吧', 409);
-            startInteraction(visit, body.motion, now + 230);
+            startInteraction(visit, body.motion, now + 230, id === visit.from ? 'guest' : 'host');
             break;
           case '/return':
             check(visit && visit.id === body.visit, '宠物已经回家', 409);
