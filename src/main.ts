@@ -665,7 +665,7 @@ async function startBearScene(
       const waiting = greeting && play !== null && now < play.start;
       const motion = play && !visitor.leaving && (playing(now) || waiting)
         ? { kind: play.motion.motion, progress: waiting ? 0 : reducedMotion.matches ? 0.51 : (now - play.start) / (play.end - play.start),
-          arrivalGreeting: greeting } : null;
+          arrivalGreeting: greeting, initiator: play.motion.initiator } : null;
       drawVisitScene(ctx, visitor.visit.character, visitor.host, workstation, now - visitor.time,
         visitor.leaving, reducedMotion.matches, motion, visitor.leaveStanding);
       return;

@@ -25,6 +25,8 @@ const yierApproachFrame = 71;
 const stepFeet = [211, 210];
 const noRub = { x: 0, y: 0, amount: 0 };
 
+export const switchArtReady = () => sprites.decode();
+
 export function switchSpritesReady(): boolean {
   return sprites.complete && sprites.naturalWidth > 0;
 }
@@ -244,4 +246,14 @@ export function drawCharacterSwitch(ctx: CanvasRenderingContext2D, time: number,
     drawExit(ctx, time, from, oldX, meetOut);
   }
   ctx.restore();
+}
+
+// Preserve the authored silhouettes, feet and expressions. The hop already includes
+// its own lift; the contact line is the same as the seated/standing greeting.
+export function drawVisitBounce(ctx: CanvasRenderingContext2D, who: Character, x: number, floor: number,
+  right: boolean, frame: number, tilt = 0, scale = 1) {
+  if (!switchSpritesReady()) return;
+  paint(ctx, jumpFrame[who] + frame, {
+    x, y: floor, pivotX: 101, pivotY: 228, scale: scale * 1.22, alpha: 1, mirror: !right, tilt,
+  });
 }

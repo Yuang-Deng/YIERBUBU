@@ -17,7 +17,14 @@ const time = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric'
 const messages = element('messages');
 const giftMessages = element('gift-messages');
 const draft = element<HTMLInputElement>('draft');
-const actionButtons = document.querySelectorAll<HTMLButtonElement>('[data-motion]');
+const actionButtons = Object.entries(visitActions).map(([motion, label]) => {
+  const item = document.createElement('button');
+  item.type = 'button';
+  item.dataset.motion = motion;
+  item.textContent = label;
+  element('motions').append(item);
+  return item;
+});
 let view: FriendView;
 let bindingId: string | undefined;
 let earlier: Message[] = [];

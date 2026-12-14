@@ -226,8 +226,9 @@ test('ordinary actions work for every pair; affection requires different charact
   const { a, b, binding } = await pair((await issue()).code);
   const aSession = id();
   const bSession = id();
-  const actions = ['highFive', 'wave', 'milkTea', 'petCat', 'hug', 'snuggle'];
-  const ordinary = actions.slice(0, 4);
+  const ordinary = ['highFive', 'wave', 'milkTea', 'petCat', 'chase', 'cookie', 'bubbles', 'dance', 'photo'];
+  const affection = ['hug', 'snuggle', 'carry', 'ride', 'bath', 'pat', 'kiss'];
+  const actions = [...ordinary, ...affection];
   const presence = (token, session, character, supportedActions = actions) =>
     request('/sync', token, { session, character, visitActions: true, supportedActions });
   for (const [guest, host] of [['一二', '一二'], ['布布', '布布'], ['一二', '布布'], ['布布', '一二']]) {
@@ -240,18 +241,20 @@ test('ordinary actions work for every pair; affection requires different charact
     assert.ok(arrival.visit.arrivedAt >= visit.departedAt);
     assert.deepEqual(arrival.visit.availableActions, guest === host ? ordinary : actions);
     assert.deepEqual((await presence(a, aSession, guest)).visit.availableActions, arrival.visit.availableActions);
+    await wait(arrival.visit.interaction.endsAt - arrival.serverTime + 25);
     if (guest === host) {
-      for (const motion of ['hug', 'snuggle']) {
+      for (const motion of affection) {
         await request('/play', a, { binding, visit: visit.id, motion }, 409);
       }
-      assert.equal((await presence(b, bSession, host)).visit.interaction.motion, 'highFive');
     }
-    await wait(arrival.visit.interaction.endsAt - arrival.serverTime + 25);
     assert.equal((await presence(a, aSession, guest)).visit.host, host);
-    const cat = (await request('/play', b, { binding, visit: visit.id, motion: 'petCat' })).visit.interaction;
-    assert.equal(cat.motion, 'petCat');
-    assert.equal(cat.host, host);
-    assert.deepEqual((await presence(a, aSession, guest)).visit.interaction, cat);
+    const motion = guest === host ? 'chase' : 'carry';
+    const interaction = (await request('/play', b, { binding, visit: visit.id, motion, initiator: 'guest' })).visit.interaction;
+    assert.equal(interaction.motion, motion);
+    assert.equal(interaction.initiator, 'host');
+    assert.equal(interaction.host, host);
+    assert.deepEqual((await presence(a, aSession, guest)).visit.interaction, interaction);
+    await request('/play', a, { binding, visit: visit.id, motion: 'dance' }, 409);
     await request('/return', a, { binding, visit: visit.id });
   }
 
@@ -262,6 +265,7 @@ test('ordinary actions work for every pair; affection requires different charact
   await wait(arrival.visit.interaction.endsAt - arrival.serverTime + 25);
   const snuggle = (await request('/play', a, { binding, visit: visit.id, motion: 'snuggle' })).visit.interaction;
   assert.equal(snuggle.motion, 'snuggle');
+  assert.equal(snuggle.initiator, 'guest');
   const changed = await presence(b, bSession, '一二');
   assert.equal(changed.visit.interaction, undefined, 'switching to the same character ends affection');
   assert.deepEqual(changed.visit.availableActions, ordinary);
@@ -269,6 +273,13 @@ test('ordinary actions work for every pair; affection requires different charact
   const wave = (await request('/play', b, { binding, visit: visit.id, motion: 'wave' })).visit.interaction;
   assert.equal(wave.motion, 'wave');
   await request('/return', a, { binding, visit: visit.id });
+
+  const previous = ['highFive', 'wave', 'milkTea', 'petCat', 'hug', 'snuggle'];
+  await presence(b, bSession, '布布', previous);
+  const mixed = (await request('/visit', a, { binding })).visit;
+  const mixedArrival = await request('/arrive', b, { binding, visit: mixed.id });
+  assert.deepEqual(mixedArrival.visit.availableActions, previous);
+  await request('/return', b, { binding, visit: mixed.id });
 
   // Released clients advertised the original three actions with a boolean.
   await sync(b, bSession, '布布');

@@ -1,6 +1,6 @@
 import { tauri } from './desktopApi';
 import { FriendClient } from './friendClient';
-import { previewVisitMenu, visitMenuItems, type VisitChoice } from './visitMenu';
+import { previewVisitMenu, visitMenuItems, type VisitChoice, type VisitPopup } from './visitMenu';
 import type { Character } from './bearScene';
 import { requestId } from './friendTypes';
 import type { FriendAction, FriendMenu, FriendRequest, FriendView, Message, Visit } from './friendTypes';
@@ -37,18 +37,26 @@ export function startFriends(character: () => Character,
       ? { kind: 'return' } : { kind: 'play', visit: id, motion: choice } });
   }
 
-  async function openMenu(event: MouseEvent) {
+  function popup(): VisitPopup | null {
     const snap = view.snapshot;
     const visit = snap?.visit;
+    if (!snap || !visit || view.connection !== 'online') return null;
+    const away = visit.from === snap.own.id;
+    return { visit: visit.id, guest: visit.character, host: visit.host, away,
+      items: visitMenuItems(visit, away, view.busy) };
+  }
+
+  async function openMenu(event: MouseEvent) {
     const x = event.clientX, y = event.clientY;
-    if (snap && visit && view.connection === 'online') {
+    if (tauri) {
       event.preventDefault();
-      const items = visitMenuItems(visit, visit.from === snap.own.id, view.busy);
-      if (tauri) await tauri.core.invoke('open_visit_menu', { x, y, visit: visit.id, items });
-      else preview!.open(x, y, visit.id, items);
-    } else if (tauri) {
-      event.preventDefault();
+      await menuUpdate;
       await tauri.core.invoke('open_pet_menu', { x, y });
+    } else {
+      const data = popup();
+      if (!data) return;
+      event.preventDefault();
+      preview!.open(x, y, data);
     }
   }
 
@@ -68,18 +76,19 @@ export function startFriends(character: () => Character,
     view = next;
     const snap = view.snapshot;
     const active = view.connection === 'online' ? snap?.visit : null;
-    const key = active ? JSON.stringify([active.id, active.phase, active.interaction?.id, active.availableActions, view.busy]) : '';
-    if (key !== menuKey) preview?.refresh(active?.id,
-      snap && active ? visitMenuItems(active, active.from === snap.own.id, view.busy) : []);
+    const key = active ? JSON.stringify([active.id, active.phase, active.host, active.character, active.interaction?.id, active.availableActions, view.busy]) : '';
+    const changed = key !== menuKey;
+    if (changed) preview?.refresh(popup());
     menuKey = key;
     const unread = snap?.unread ?? 0;
     const mode = friendMenu(view);
     friendsButton.textContent = unread ? `好友（${unread}）` : '好友';
     friendsButton.hidden = mode === 'hidden';
-    if (tauri && mode !== nativeMenu) {
+    if (tauri && (mode !== nativeMenu || changed)) {
+      const data = popup();
       nativeMenu = mode;
       const core = tauri.core;
-      menuUpdate = menuUpdate.then(() => core.invoke<void>('set_friend_menu', { mode })).catch(error => {
+      menuUpdate = menuUpdate.then(() => core.invoke<void>('set_friend_menu', { mode, popup: data })).catch(error => {
         console.error('更新好友菜单失败', error);
         if (nativeMenu === mode) nativeMenu = undefined;
       });

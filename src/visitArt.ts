@@ -1,10 +1,12 @@
 import type { Character } from './bearScene';
-import { drawVisitGreeting } from './characterSwitch';
+import { drawVisitGreeting, switchArtReady } from './characterSwitch';
 
 // The front, profile and back share the registered feet of the project's model sheet.
 // The eyes and mouth are a separate cel so a small glance can keep the head facing the table.
 const forms = new Image();
 forms.src = new URL('./assets/visit-forms.webp', import.meta.url).href;
+
+export const visitArtReady = () => Promise.all([forms.decode(), switchArtReady()]);
 
 export function onVisitArtLoad(render: () => void) {
   forms.addEventListener('load', render, { once: true });
@@ -21,6 +23,18 @@ function face(ctx: CanvasRenderingContext2D, who: Character, gaze: number, blink
   for (const [x, width] of [[0, 108], [108, 34], [142, 108]]) {
     ctx.save();
     ctx.translate(gaze * 9, x === 108 ? 0 : -132);
+    if (x !== 108 && blink > 0.8) {
+      const centre = x ? 40 : -40;
+      ctx.strokeStyle = '#48241c';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(centre - 9, 1);
+      ctx.quadraticCurveTo(centre, -8, centre + 9, 1);
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
     if (x !== 108) ctx.scale(1, 1 - blink * 0.86);
     ctx.drawImage(forms, 250 + x, y, width, 298, x - 125, x === 108 ? -293 : -161, width, 298);
     ctx.restore();
@@ -34,7 +48,8 @@ export function drawVisitPet(ctx: CanvasRenderingContext2D, who: Character, cel:
   ctx.translate(x, floor);
   ctx.scale(right ? scale : -scale, scale);
   ctx.rotate(tilt);
-  ctx.scale(1 + squash * 0.45, 1 - squash);
+  // Sink into the gesture without stretching the face or the body.
+  ctx.translate(0, squash * 55);
   if (cel === 'stand' || cel === 'wave' || cel === 'ready' || cel === 'clap') {
     drawVisitGreeting(ctx, who, cel);
     if (cel === 'clap' || cel === 'wave') drawForepaw(ctx, who, 50, -69, true, pawAngle, 1.09);
